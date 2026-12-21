@@ -1,0 +1,1049 @@
+// Section 1: Agents. Each lesson is plain data; app.js draws it.
+// String.raw keeps PHP backslashes as they are.
+COURSE.push({
+  id: 'agents-line',
+  name: 'Agents',
+  blurb: 'Build an assistant that answers, acts, remembers and asks permission.',
+  color: 'red',
+  lessons: [
+    {
+      id: 'agents',
+      title: 'Agents',
+      tag: 'A PHP class that holds the instructions, tools and output format. Switch providers without changing the agent code.',
+      docs: 'agents',
+      videos: [{ yt: 'l-UQI-Wy10o' }],
+      what: `<p>An agent is a normal PHP class that describes one AI assistant. It says who the assistant is, what it may do and what its answers look like. You write that once, then call it from a controller, a job or a command.</p>
+<p>Think of it as a job description. The AI model is the new hire, and the agent class is the page you hand them on day one.</p>
+<p>The class never mentions how OpenAI or Anthropic work, so you can swap the provider and keep your code.</p>`,
+      how: [
+        ['You prompt the agent', 'Your code calls <code>prompt()</code> with the user\'s message.'],
+        ['The SDK builds the request', 'It joins your instructions, the message, any history and any tools into the format your provider expects.'],
+        ['The provider replies', 'The model writes an answer. If it wants a tool, the SDK runs it and asks again.'],
+        ['You get a response object', 'It holds the text, the token usage, and which provider and model answered.']
+      ],
+      code: [
+        { file: 'Terminal', lang: 'bash', src: String.raw`php artisan make:agent SupportAgent` },
+        { file: 'app/Ai/Agents/SupportAgent.php', src: String.raw`<?php
+
+namespace App\Ai\Agents;
+
+use Laravel\Ai\Contracts\Agent;
+use Laravel\Ai\Promptable;
+use Stringable;
+
+class SupportAgent implements Agent
+{
+    use Promptable;
+
+    public function instructions(): Stringable|string
+    {
+        return <<<'PROMPT'
+        You are a friendly support rep for an online shop.
+        Keep answers under four sentences.
+        If you are not sure, say so. Never invent order details.
+        PROMPT;
+    }
+}` },
+        { file: 'routes/web.php', note: 'Try the agent from the browser.', src: String.raw`use App\Ai\Agents\SupportAgent;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/ask', function () {
+    $response = (new SupportAgent)->prompt('Do you ship to Cebu?');
+
+    return [
+        'answer' => (string) $response,
+        'model' => $response->meta->model,
+        'input_tokens' => $response->usage->inputTokens,
+    ];
+});` },
+        { file: 'Switch provider for one call', src: String.raw`use App\Ai\Agents\SupportAgent;
+use Laravel\Ai\Enums\Lab;
+
+$response = (new SupportAgent)->prompt(
+    'Do you ship to Cebu?',
+    provider: Lab::Anthropic,
+    model: 'claude-opus-5-5',
+    timeout: 120,
+);` }
+      ],
+      tips: [
+        'Put rules in <code>instructions()</code> and the user\'s words in <code>prompt()</code>. Mixing them makes prompt injection easier.',
+        'For a quick one-off, skip the class: <code>agent(instructions: \'...\')->prompt(\'...\')</code> makes an anonymous agent.',
+        'Use <code>SupportAgent::make()</code> when the constructor needs something from Laravel\'s container.'
+      ],
+      changed: 'If the video prints <code>promptTokens</code> and <code>completionTokens</code>, use <code>inputTokens</code> and <code>outputTokens</code> now.',
+      quiz: [
+        { q: 'Where do the assistant\'s standing rules belong?', a: ['In the prompt() text', 'In the instructions() method', 'In config/ai.php'], c: 1, why: 'instructions() becomes the system prompt and applies to every call. prompt() carries just this one message.' },
+        { q: 'What must you rewrite to move an agent from OpenAI to Anthropic?', a: ['The whole class', 'The instructions only', 'Nothing in the class'], c: 2, why: 'You change the provider at the call, in an attribute or in config. The agent itself stays the same.' }
+      ],
+      task: 'Make a <code>SupportAgent</code> for a shop you know. Ask it something it can\'t know, like an order status, and read how it answers. That gap is why the Tools lesson exists.'
+    },
+    {
+      id: 'structured-output',
+      title: 'Structured output',
+      tag: 'The agent returns typed JSON that matches your schema instead of free text.',
+      docs: 'structured-output',
+      videos: [{ yt: 'NTQgDJITaCg' }],
+      laracasts: [1],
+      what: `<p>By default an agent answers in sentences. People can read that, but your code can't sort, filter or save it reliably.</p>
+<p>With structured output you hand the model a form to fill in. You define the fields and allowed values, and you get back an array with exactly those keys.</p>
+<p>Use it whenever the next reader of the answer is code: routing tickets, tagging posts, pulling fields out of an email.</p>`,
+      how: [
+        ['You define a schema', 'The <code>schema()</code> method lists each field, its type and its limits.'],
+        ['The SDK sends it along', 'The provider is told to answer only in that shape.'],
+        ['The model fills it in', 'An <code>enum</code> field can only hold one of the values you listed.'],
+        ['You read it like an array', '<code>$response[\'priority\']</code> is ready to save to the database.']
+      ],
+      code: [
+        { file: 'Terminal', lang: 'bash', src: String.raw`php artisan make:agent TicketClassifier --structured` },
+        { file: 'app/Ai/Agents/TicketClassifier.php', src: String.raw`<?php
+
+namespace App\Ai\Agents;
+
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Ai\Contracts\Agent;
+use Laravel\Ai\Contracts\HasStructuredOutput;
+use Laravel\Ai\Promptable;
+
+class TicketClassifier implements Agent, HasStructuredOutput
+{
+    use Promptable;
+
+    public function instructions(): string
+    {
+        return 'Classify the support ticket. Judge only what the customer wrote.';
+    }
+
+    public function schema(JsonSchema $schema): array
+    {
+        return [
+            'category' => $schema->string()
+                ->enum(['billing', 'shipping', 'product', 'account'])
+                ->required(),
+            'priority' => $schema->string()
+                ->enum(['low', 'medium', 'high'])
+                ->required(),
+            'sentiment' => $schema->string()
+                ->enum(['happy', 'neutral', 'angry'])
+                ->required(),
+            'summary' => $schema->string()->required(),
+        ];
+    }
+}` },
+        { file: 'app/Http/Controllers/TicketController.php', note: 'Classify, then save.', frag: true, src: String.raw`public function store(Request $request)
+{
+    $data = $request->validate(['message' => 'required|string|max:5000']);
+
+    $result = (new TicketClassifier)->prompt($data['message']);
+
+    $ticket = Ticket::create([
+        'message' => $data['message'],
+        'category' => $result['category'],
+        'priority' => $result['priority'],
+        'sentiment' => $result['sentiment'],
+        'summary' => $result['summary'],
+    ]);
+
+    return response()->json($ticket, 201);
+}` },
+        { file: 'A list of objects', note: 'When one answer holds many items.', frag: true, src: String.raw`public function schema(JsonSchema $schema): array
+{
+    return [
+        'issues' => $schema->array()
+            ->items($schema->object(fn ($schema) => [
+                'title' => $schema->string()->required(),
+                'severity' => $schema->integer()->min(1)->max(5)->required(),
+            ]))
+            ->required(),
+    ];
+}` }
+      ],
+      tips: [
+        'Prefer <code>enum()</code> over a free string. "billing" stays "billing" and never becomes "Billing issue".',
+        'The right shape doesn\'t mean the right answer. The model can still pick the wrong category.',
+        'Only need a yes/no or a pick-one? The Classification lesson is a lighter tool for that.'
+      ],
+      quiz: [
+        { q: 'Why use enum() on the category field?', a: ['It makes the call cheaper', 'It limits the answer to values your code knows', 'It turns the result into a PHP enum'], c: 1, why: 'Your code can then match on fixed values instead of guessing what wording the model chose.' },
+        { q: 'How do you read a field from the response?', a: ['json_decode((string) $response)', '$response[\'category\']', '$response->text->category'], c: 1, why: 'A structured response can be used like an array.' }
+      ],
+      task: 'Add a boolean field called <code>needs_human</code> to the schema. Send an angry message and a calm one, and compare the results.'
+    },
+    {
+      id: 'tools',
+      title: 'Tools',
+      tag: 'Let the agent call your PHP code, such as database lookups and APIs.',
+      docs: 'tools',
+      videos: [{ yt: 'O_OSZrarQlg' }],
+      laracasts: [6],
+      what: `<p>A model knows nothing about your database. Ask it about order 1042 and it may make up a confident, wrong answer. A tool fixes that by giving it a PHP method it can ask you to run.</p>
+<p>The model never runs your code itself. It replies with "please call <code>LookupOrder</code> with id 1042". The SDK runs your method and hands the result back.</p>
+<p>Think of a waiter and a kitchen. The model takes the order and passes a slip through the window. Your code does the cooking.</p>`,
+      how: [
+        ['You describe the tool', 'The name, description and schema tell the model what it does and what it needs.'],
+        ['The model asks for it', 'It decides a tool would help and sends the arguments.'],
+        ['The SDK runs handle()', 'Your PHP runs in your app, with your models and your rules.'],
+        ['The model uses the result', 'It reads what you returned, then answers or calls another tool. Each round trip is one step.']
+      ],
+      code: [
+        { file: 'Terminal', lang: 'bash', src: String.raw`php artisan make:tool LookupOrder` },
+        { file: 'app/Ai/Tools/LookupOrder.php', src: String.raw`<?php
+
+namespace App\Ai\Tools;
+
+use App\Models\User;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Ai\Contracts\Tool;
+use Laravel\Ai\Tools\Request;
+use Stringable;
+
+class LookupOrder implements Tool
+{
+    public function __construct(private User $user) {}
+
+    public function description(): Stringable|string
+    {
+        return 'Get the status, total and ship date of one of the customer\'s orders.';
+    }
+
+    public function handle(Request $request): Stringable|string
+    {
+        // Only search this customer's orders.
+        $order = $this->user->orders()->find($request['order_id']);
+
+        if (! $order) {
+            return 'No order with that number was found for this customer.';
+        }
+
+        return json_encode($order->only(['id', 'status', 'total', 'shipped_at']));
+    }
+
+    public function schema(JsonSchema $schema): array
+    {
+        return [
+            'order_id' => $schema->integer()->min(1)->required(),
+        ];
+    }
+}` },
+        { file: 'app/Ai/Agents/SupportAgent.php', note: 'Give the tool to the agent and cap the steps.', src: String.raw`<?php
+
+namespace App\Ai\Agents;
+
+use App\Ai\Tools\LookupOrder;
+use App\Models\User;
+use Laravel\Ai\Attributes\MaxSteps;
+use Laravel\Ai\Contracts\Agent;
+use Laravel\Ai\Contracts\HasTools;
+use Laravel\Ai\Promptable;
+
+#[MaxSteps(5)]
+class SupportAgent implements Agent, HasTools
+{
+    use Promptable;
+
+    public function __construct(private User $user) {}
+
+    public function instructions(): string
+    {
+        return 'You are a support rep. Look up the order before answering any order question.';
+    }
+
+    public function tools(): iterable
+    {
+        return [
+            new LookupOrder($this->user),
+        ];
+    }
+}` }
+      ],
+      tips: [
+        'The description is what the model reads when choosing. "Get order data" is vague; say what it returns and when to use it.',
+        'Never trust the arguments. Scope the query to the signed-in user, or a customer could read someone else\'s order.',
+        'Set <code>MaxSteps</code>, so one odd question can\'t trigger a long chain of paid calls.',
+        'If <code>handle()</code> throws, the run continues and the model is told what failed.'
+      ],
+      quiz: [
+        { q: 'Who actually runs the code in handle()?', a: ['The AI provider', 'Your Laravel app', 'The model'], c: 1, why: 'The model only asks. Your app runs the method, so your permissions and database rules still apply.' },
+        { q: 'What does MaxSteps(5) limit?', a: ['The length of the answer', 'The number of tools you can register', 'The number of model round trips in one run'], c: 2, why: 'Each time the model replies counts as a step, including replies that call a tool.' }
+      ],
+      task: 'Write a <code>CustomerHistory</code> tool that returns the user\'s last five orders. Then ask, "What did I buy recently, and has it all shipped?"'
+    },
+    {
+      id: 'memory',
+      title: 'Conversation memory',
+      tag: 'The RemembersConversations trait stores and retrieves conversation history from your database automatically.',
+      docs: 'remembering-conversations',
+      videos: [{ yt: 'mZbyCIOFWsE' }],
+      laracasts: [3],
+      what: `<p>Models have no memory. Each request starts blank, so "Can I return it?" fails because the model has forgotten what "it" is.</p>
+<p>Chat apps get around this by sending the earlier messages again every time. The <code>RemembersConversations</code> trait does that for you. It saves each message to your database and loads the history on the next prompt.</p>`,
+      how: [
+        ['Start with a user', '<code>forUser($user)</code> begins a new conversation and gives you its ID.'],
+        ['Messages are saved', 'The question and the answer go into the <code>agent_conversation_messages</code> table.'],
+        ['Continue with the ID', '<code>continue($id, as: $user)</code> loads the earlier messages.'],
+        ['The model sees the thread', 'The history is sent with the new message, so "it" makes sense.']
+      ],
+      code: [
+        { file: 'app/Ai/Agents/SupportAgent.php', note: 'Add the interface and the trait.', src: String.raw`<?php
+
+namespace App\Ai\Agents;
+
+use Laravel\Ai\Concerns\RemembersConversations;
+use Laravel\Ai\Contracts\Agent;
+use Laravel\Ai\Contracts\Conversational;
+use Laravel\Ai\Promptable;
+
+class SupportAgent implements Agent, Conversational
+{
+    use Promptable, RemembersConversations;
+
+    public function instructions(): string
+    {
+        return 'You are a friendly support rep for an online shop.';
+    }
+}` },
+        { file: 'app/Http/Controllers/ChatController.php', note: 'One endpoint for new and existing chats.', src: String.raw`<?php
+
+namespace App\Http\Controllers;
+
+use App\Ai\Agents\SupportAgent;
+use Illuminate\Http\Request;
+use Laravel\Ai\Contracts\ConversationStore;
+
+class ChatController extends Controller
+{
+    public function send(Request $request, ConversationStore $store)
+    {
+        $data = $request->validate([
+            'message' => 'required|string|max:2000',
+            'conversation_id' => 'nullable|string',
+        ]);
+
+        $user = $request->user();
+        $id = $data['conversation_id'] ?? null;
+
+        // The SDK does not check who owns a conversation. You must.
+        if ($id) {
+            abort_unless($store->conversationBelongsTo(
+                $id, $user->getMorphClass(), $user->getKey()
+            ), 403);
+        }
+
+        $response = (new SupportAgent)
+            ->continueOrStart($id, as: $user)
+            ->prompt($data['message']);
+
+        return [
+            'reply' => $response->text,
+            'conversation_id' => $response->conversationId,
+        ];
+    }
+}` },
+        { file: 'Pick up where they left off', src: String.raw`$response = (new SupportAgent)
+    ->continueLastConversation($user)
+    ->prompt('Any update on that order?');` }
+      ],
+      tips: [
+        'Publish and run the SDK migrations first, or there is nowhere to save messages.',
+        'Don\'t also write a <code>messages()</code> method. It replaces the trait\'s version, and saved history won\'t load.',
+        'Long chats cost more, because the old messages are sent and billed each time.',
+        'The SDK makes one extra AI call to title each new chat. Set <code>ai.conversations.generate_title</code> to <code>false</code> to stop that.'
+      ],
+      changed: 'SDK 1.0 stores each turn in one <code>steps</code> column instead of <code>tool_calls</code> and <code>tool_results</code>. Also, <code>continueLastConversation()</code> now finds the last chat with <em>this</em> agent, not with any agent.',
+      quiz: [
+        { q: 'How does the model "remember" earlier messages?', a: ['The provider keeps them for you', 'They are sent again with each request', 'The model learns from them'], c: 1, why: 'The history is reloaded and sent every time, which is also why long chats cost more.' },
+        { q: 'A user sends another person\'s conversation_id. What stops them reading it?', a: ['The SDK blocks it', 'The trait checks the user', 'Only a check you write'], c: 2, why: 'continue() and continueOrStart() don\'t verify the owner. Authorize the conversation first.' }
+      ],
+      task: 'Ask about an order, then send "Can I return it?" with the same conversation ID. Send it again without the ID and compare.'
+    },
+    {
+      id: 'streaming',
+      title: 'Streaming and broadcasting',
+      tag: 'Show replies word by word as they are generated.',
+      docs: 'streaming',
+      videos: [{ yt: 'M-qvyFTx66s' }],
+      laracasts: [5],
+      what: `<p>A full answer can take several seconds. Streaming shows each piece of text as it's written, so the user sees progress right away. The total time is the same, but it feels much faster.</p>
+<p>There are two ways to deliver it:</p>
+<ul><li><strong>Streaming</strong> sends the text down the same HTTP request. It's simple and suits most chat boxes.</li>
+<li><strong>Broadcasting</strong> sends it over WebSockets, usually from a queue. Use it when the work runs in the background or several people watch the same reply.</li></ul>`,
+      how: [
+        ['Call stream()', 'Use it in place of <code>prompt()</code> and return the result from your route.'],
+        ['Laravel keeps the connection open', 'It sends server-sent events, one small message per chunk.'],
+        ['The browser reads chunks', 'Each <code>text_delta</code> event carries a few more characters.'],
+        ['then() runs at the end', 'Use it to log usage or save the conversation ID.']
+      ],
+      code: [
+        { file: 'routes/web.php', src: String.raw`use App\Ai\Agents\SupportAgent;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Route;
+use Laravel\Ai\Responses\StreamedAgentResponse;
+
+Route::post('/chat/stream', function (Request $request) {
+    $data = $request->validate(['message' => 'required|string|max:2000']);
+
+    return (new SupportAgent)
+        ->forUser($request->user())
+        ->stream($data['message'])
+        ->then(function (StreamedAgentResponse $response) {
+            Log::info('Reply done', ['tokens' => $response->usage->totalTokens()]);
+        });
+})->middleware('auth');` },
+        { file: 'resources/js/chat.js', lang: 'js', note: 'Read the stream and add each piece to the bubble.', src: String.raw`async function ask(message, bubble) {
+  const response = await fetch('/chat/stream', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]').content,
+    },
+    body: JSON.stringify({ message }),
+  });
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    const events = buffer.split('\n\n');
+    buffer = events.pop(); // the last piece may be incomplete
+
+    for (const line of events) {
+      const data = line.replace(/^data: /, '');
+      if (data === '[DONE]') return;
+
+      const event = JSON.parse(data);
+      if (event.type === 'text_delta') bubble.textContent += event.delta;
+    }
+  }
+}` },
+        { file: 'Broadcast from a queue', note: 'Use a private channel for private chats.', src: String.raw`use App\Ai\Agents\SupportAgent;
+use Illuminate\Broadcasting\PrivateChannel;
+
+(new SupportAgent)->broadcastOnQueue(
+    'Where is my order?',
+    new PrivateChannel('chat.'.$user->id),
+);` },
+        { file: 'Listen with Laravel Echo', lang: 'js', note: 'The dot before the event name is required.', src: String.raw`Echo.private('chat.' + userId)
+  .listen('.text_delta', (event) => (bubble.textContent += event.delta))
+  .listen('.stream_failed', () => (bubble.textContent = 'Sorry, please try again.'));` }
+      ],
+      tips: [
+        'Add model text with <code>textContent</code>, not <code>innerHTML</code>, so it can\'t inject markup.',
+        'If text arrives all at once, a proxy is probably buffering it. Check your nginx buffering settings.',
+        'Some WebSocket services cap messages at about 10 KB. Skip big tool events with <code>#[WithoutBroadcasting]</code>.',
+        'Using Vercel\'s <code>useChat</code>? Add <code>->usingVercelDataProtocol()</code> and skip the custom reader.'
+      ],
+      changed: 'If the video calls <code>usingVercelDataProtocol(true)</code>, remove the <code>true</code>. SDK 1.0 no longer takes a boolean there.',
+      quiz: [
+        { q: 'What does streaming improve most?', a: ['The token cost', 'How soon the user sees something', 'The quality of the answer'], c: 1, why: 'It costs the same and takes the same total time, but the first words appear quickly.' },
+        { q: 'When is broadcasting the better choice?', a: ['For any chat box', 'When a queued job produces the reply', 'When you have no WebSocket server'], c: 1, why: 'A queued job has no open HTTP request to stream into, so it broadcasts over WebSockets.' }
+      ],
+      task: 'Build a bare page with one input and one empty <code>&lt;p&gt;</code>. Stream a reply into it, then watch the events in your browser\'s Network tab.'
+    },
+    {
+      id: 'queueing',
+      title: 'Queueing',
+      tag: 'Run agents in the background through Laravel queues.',
+      docs: 'queueing',
+      videos: [{ yt: '39rkuXZEe6I', at: 286, note: 'Starts at the queueing part.' }],
+      what: `<p>AI calls are slow, and most of them don't need the user to wait. Tagging a ticket or summarizing a document can happen after the page loads.</p>
+<p>Swap <code>prompt()</code> for <code>queue()</code> and the call becomes a normal Laravel job. The user gets an instant reply, and your worker does the slow part.</p>`,
+      how: [
+        ['Call queue()', 'It takes the same message you\'d give to <code>prompt()</code>.'],
+        ['Laravel stores a job', 'Your request ends right away.'],
+        ['A worker runs the agent', 'It uses the queue setup you already have.'],
+        ['then() or catch() runs', 'You save the result, or handle the failure.']
+      ],
+      code: [
+        { file: 'app/Http/Controllers/TicketController.php', note: 'Save first, classify later.', frag: true, src: String.raw`public function store(Request $request)
+{
+    $data = $request->validate(['message' => 'required|string|max:5000']);
+
+    $ticket = Ticket::create([...$data, 'status' => 'classifying']);
+    $ticketId = $ticket->id;
+
+    (new TicketClassifier)
+        ->queue($ticket->message)
+        ->then(function ($response) use ($ticketId) {
+            Ticket::whereKey($ticketId)->update([
+                'category' => $response['category'],
+                'priority' => $response['priority'],
+                'status' => 'open',
+            ]);
+        })
+        ->catch(function (Throwable $e) use ($ticketId) {
+            report($e);
+            Ticket::whereKey($ticketId)->update(['status' => 'needs_review']);
+        });
+
+    return back()->with('status', 'Thanks! We got your ticket.');
+}` },
+        { file: 'Terminal', lang: 'bash', note: 'Nothing happens until a worker is running.', src: String.raw`php artisan queue:work` }
+      ],
+      tips: [
+        'Keep the callbacks small. Pass IDs into them, not whole models or <code>$this</code>, because they are serialized into the job.',
+        'Show the user a status such as "classifying", so an unfinished result doesn\'t look broken.',
+        'Images, audio, transcription and embeddings can be queued the same way.'
+      ],
+      quiz: [
+        { q: 'You call queue() and nothing ever happens. What should you check first?', a: ['The model name', 'Whether a queue worker is running', 'The JSON schema'], c: 1, why: 'queue() only stores the job. A worker has to pick it up.' },
+        { q: 'Which task should not be queued?', a: ['Tagging a new ticket', 'A live chat reply the user is watching', 'A nightly report summary'], c: 1, why: 'Someone waiting for a reply should see it stream. Queue the work nobody is watching.' }
+      ],
+      task: 'Change your ticket endpoint from <code>prompt()</code> to <code>queue()</code>, then compare how long the request takes before and after.'
+    },
+    {
+      id: 'middleware',
+      title: 'Middleware',
+      tag: 'Code that runs before or after every agent call, for logging, budgets or safety checks.',
+      docs: 'middleware',
+      videos: [{ yt: '39rkuXZEe6I', at: 368, until: 583, note: 'Starts at the middleware part.' }],
+      laracasts: [11],
+      what: `<p>You know HTTP middleware: code that wraps every request. Agent middleware is the same idea, wrapped around each call to the model.</p>
+<p>It's the place for rules that apply every time, such as logging, spending limits, blocking unsafe prompts and hiding a tool after it's been used.</p>
+<p>It runs once per <em>step</em>, not once per question. If the agent calls two tools and then answers, that's three steps, so your middleware runs three times.</p>`,
+      how: [
+        ['The step arrives', 'You get a <code>PendingStep</code> with the model, messages, tools and usage so far.'],
+        ['You inspect or change it', 'Methods like <code>withoutTools()</code> return a changed copy.'],
+        ['Pass it on', '<code>$next($step)</code> continues to the next middleware, then to the model.'],
+        ['React to the reply', 'Chain <code>then()</code> to run code once the model has answered.']
+      ],
+      code: [
+        { file: 'Terminal', lang: 'bash', src: String.raw`php artisan make:agent-middleware LogSteps` },
+        { file: 'app/Ai/Middleware/LogSteps.php', src: String.raw`<?php
+
+namespace App\Ai\Middleware;
+
+use Closure;
+use Illuminate\Support\Facades\Log;
+use Laravel\Ai\Gateway\StepResponse;
+use Laravel\Ai\PendingStep;
+
+class LogSteps
+{
+    public function handle(PendingStep $step, Closure $next)
+    {
+        $started = microtime(true);
+
+        return $next($step)->then(function (StepResponse $response) use ($step, $started) {
+            Log::info('AI step', [
+                'step' => $step->number,
+                'model' => $step->model,
+                'input_tokens' => $response->usage->inputTokens,
+                'output_tokens' => $response->usage->outputTokens,
+                'seconds' => round(microtime(true) - $started, 2),
+            ]);
+        });
+    }
+}` },
+        { file: 'app/Ai/Agents/SupportAgent.php', note: 'Attach it, and stop runs that use too many tokens.', src: String.raw`<?php
+
+namespace App\Ai\Agents;
+
+use App\Ai\Middleware\LogSteps;
+use Laravel\Ai\Contracts\Agent;
+use Laravel\Ai\Contracts\HasMiddleware;
+use Laravel\Ai\Middleware\Stop;
+use Laravel\Ai\PendingStep;
+use Laravel\Ai\Promptable;
+
+class SupportAgent implements Agent, HasMiddleware
+{
+    use Promptable;
+
+    public function instructions(): string
+    {
+        return 'You are a friendly support rep for an online shop.';
+    }
+
+    public function middleware(): array
+    {
+        return [
+            new LogSteps,
+            Stop::when(fn (PendingStep $step) => $step->usage->inputTokens >= 50_000),
+        ];
+    }
+}` }
+      ],
+      tips: [
+        'Always return the result of <code>$next($step)</code>, a <code>StepResponse</code> or <code>StepResult::stop()</code>. Anything else throws an error.',
+        'For something that should happen once per question, check <code>$step->isFirstStep()</code>.',
+        'Methods like <code>withModel()</code> return a copy. Write <code>$step = $step->withModel(...)</code>, or the change is lost.'
+      ],
+      changed: 'This API changed the most. Videos made before SDK 1.0 use <code>handle(AgentPrompt $prompt, ...)</code>, and it ran once per question. Now it\'s <code>handle(PendingStep $step, ...)</code>, and it runs once per step. Use the code on this page.',
+      quiz: [
+        { q: 'An agent calls two tools, one after the other, then answers. How many times does middleware run?', a: ['Once', 'Twice', 'Three times'], c: 2, why: 'There are three model calls: one for each tool request and one for the final answer.' },
+        { q: 'What is wrong with writing $step->withoutTools(\'X\'); on its own line?', a: ['Nothing', 'It returns a copy, so the change is lost', 'It removes the tool forever'], c: 1, why: 'The step isn\'t changed in place. Assign the result back to $step before passing it on.' }
+      ],
+      task: 'Write a middleware that only logs when a step takes longer than five seconds.'
+    },
+    {
+      id: 'provider-tools',
+      title: 'Provider tools',
+      tag: 'Built-in tools hosted by the AI provider, such as web search and file search.',
+      docs: 'provider-tools',
+      videos: [{ yt: '7NzT8AVbZyU' }],
+      what: `<p>Some tools are so common that the AI companies run them for you. You add one line, and the provider does the searching on its own servers.</p>
+<ul><li><strong>WebSearch</strong> finds current information online.</li>
+<li><strong>WebFetch</strong> reads a specific page.</li>
+<li><strong>FileSearch</strong> searches documents you uploaded to the provider.</li>
+<li><strong>CodeExecution</strong> runs code in a sandbox, for maths and data work.</li></ul>
+<p>Your own tools run in your app. Provider tools never touch your server.</p>`,
+      how: [
+        ['Add the tool', 'Return it from <code>tools()</code> next to your own tools.'],
+        ['The model decides to search', 'For example, when a question needs today\'s information.'],
+        ['The provider runs it', 'Searching happens on their side, within the limits you set.'],
+        ['The answer uses the results', 'Sources are available as citations on the response.']
+      ],
+      code: [
+        { file: 'app/Ai/Agents/SupportAgent.php', src: String.raw`<?php
+
+namespace App\Ai\Agents;
+
+use Laravel\Ai\Contracts\Agent;
+use Laravel\Ai\Contracts\HasTools;
+use Laravel\Ai\Promptable;
+use Laravel\Ai\Providers\Tools\WebSearch;
+
+class SupportAgent implements Agent, HasTools
+{
+    use Promptable;
+
+    public function instructions(): string
+    {
+        return <<<'PROMPT'
+        You are a support rep for an online shop.
+        Use web search only for live courier delays.
+        Say when an answer came from the web and not from our own policy.
+        PROMPT;
+    }
+
+    public function tools(): iterable
+    {
+        return [
+            (new WebSearch)
+                ->max(5)
+                ->allow(['fedex.com', 'usps.com', 'ups.com']),
+        ];
+    }
+}` },
+        { file: 'Read the sources', src: String.raw`$response = (new SupportAgent)->prompt('Is FedEx having delays today?');
+
+foreach ($response->meta->citations as $citation) {
+    dump($citation);
+}` }
+      ],
+      table: {
+        head: ['Tool', 'Works with'],
+        rows: [
+          ['WebSearch', 'Anthropic, OpenAI, Azure, Gemini, xAI, Groq, OpenRouter'],
+          ['WebFetch', 'Anthropic, Gemini, OpenRouter'],
+          ['FileSearch', 'OpenAI, Azure, Gemini, xAI'],
+          ['CodeExecution', 'Anthropic, OpenAI, Azure, Gemini, xAI, Groq']
+        ]
+      },
+      tips: [
+        'Always set <code>allow()</code>. Without it the agent can repeat anything it finds online to your customer.',
+        'Web pages can contain hidden instructions aimed at your agent. Treat results as untrusted.',
+        'Searches usually cost extra on top of tokens, so set <code>max()</code> too.',
+        'Check the table before you add a failover provider. It needs to support the same tool.'
+      ],
+      quiz: [
+        { q: 'Where does WebSearch run?', a: ['On your server', 'In the browser', 'On the AI provider\'s servers'], c: 2, why: 'That\'s why there is no handle() method to write.' },
+        { q: 'Why use allow()?', a: ['To speed up searches', 'To limit which sites the agent can quote from', 'Because it is required'], c: 1, why: 'It keeps answers to sites you trust. It is optional, but you should set it.' }
+      ],
+      task: 'Add <code>WebSearch</code> limited to <code>laravel.com</code> and ask what\'s new in the latest Laravel release.'
+    },
+    {
+      id: 'sub-agents',
+      title: 'Sub-agents',
+      tag: 'Agents passed to other agents as tools. Each sub-agent call runs in isolation, without the parent\'s conversation history.',
+      docs: 'sub-agents',
+      videos: [{ yt: 'Ub-LhKqjfLg' }, { yt: 'HElhXNejS2U' }],
+      reads: [{ t: 'Building multi-agent workflows (Laravel blog)', u: 'https://laravel.com/blog/building-multi-agent-workflows-with-the-laravel-ai-sdk' }],
+      what: `<p>One agent with twenty tools and three pages of instructions gets confused. Sub-agents split the work. A main agent talks to the user and hands specific jobs to specialists.</p>
+<p>It works like a front desk. The receptionist doesn't know refund policy, but knows who does, passes the question along and relays the answer.</p>
+<p>The specialist starts with a blank page. It sees only the task the parent wrote, not the chat history, which keeps its context small and focused.</p>`,
+      how: [
+        ['Return an agent as a tool', 'Put <code>new RefundsAgent</code> in the parent\'s <code>tools()</code>.'],
+        ['The parent delegates', 'It writes a task description and calls the sub-agent.'],
+        ['The specialist works alone', 'It has its own instructions, tools, provider and model.'],
+        ['The result goes back', 'The parent reads it as a tool result and answers the user.']
+      ],
+      code: [
+        { file: 'app/Ai/Agents/RefundsAgent.php', note: 'The specialist.', src: String.raw`<?php
+
+namespace App\Ai\Agents;
+
+use App\Ai\Tools\LookupOrder;
+use App\Models\User;
+use Laravel\Ai\Attributes\MaxSteps;
+use Laravel\Ai\Contracts\Agent;
+use Laravel\Ai\Contracts\CanActAsTool;
+use Laravel\Ai\Contracts\HasTools;
+use Laravel\Ai\Promptable;
+
+#[MaxSteps(4)]
+class RefundsAgent implements Agent, CanActAsTool, HasTools
+{
+    use Promptable;
+
+    public function __construct(private User $user) {}
+
+    public function name(): string
+    {
+        return 'refunds_specialist';
+    }
+
+    public function description(): string
+    {
+        return 'Decides if an order can be refunded. Include the order number and the reason.';
+    }
+
+    public function instructions(): string
+    {
+        return 'Refunds are allowed within 30 days of delivery. Look up the order, then answer yes or no with the reason.';
+    }
+
+    public function tools(): iterable
+    {
+        return [new LookupOrder($this->user)];
+    }
+}` },
+        { file: 'app/Ai/Agents/SupportAgent.php', note: 'The front desk.', src: String.raw`<?php
+
+namespace App\Ai\Agents;
+
+use App\Models\User;
+use Laravel\Ai\Contracts\Agent;
+use Laravel\Ai\Contracts\HasTools;
+use Laravel\Ai\Promptable;
+
+class SupportAgent implements Agent, HasTools
+{
+    use Promptable;
+
+    public function __construct(private User $user) {}
+
+    public function instructions(): string
+    {
+        return 'You help customers. Send every refund question to the refunds specialist.';
+    }
+
+    public function tools(): iterable
+    {
+        return [new RefundsAgent($this->user)];
+    }
+}` }
+      ],
+      tips: [
+        'Since the specialist can\'t see the chat, its description should say what information to include.',
+        'Every sub-agent call is at least one more model call, so it adds cost and time. Start with one agent and split when it struggles.',
+        'Don\'t put tools that need human approval on a sub-agent. The parent carries on without telling your app about the pending approval.',
+        'The parent\'s <code>usage</code> doesn\'t include its sub-agents. Listen for events to count those.'
+      ],
+      quiz: [
+        { q: 'What can a sub-agent see?', a: ['The whole conversation', 'Only the task the parent sends', 'The parent\'s tools'], c: 1, why: 'Each call is isolated, so the parent must pass along every detail that matters.' },
+        { q: 'When is splitting into sub-agents worth it?', a: ['Always', 'When one agent has too many jobs to do well', 'When you want lower costs'], c: 1, why: 'Specialists improve focus, but they add extra model calls.' }
+      ],
+      task: 'Give <code>RefundsAgent</code> a structured output with <code>eligible</code> and <code>reason</code>. The second video shows this pattern.'
+    },
+    {
+      id: 'approval',
+      title: 'Human tool approval',
+      tag: 'The agent pauses before running a tool so a person can approve it, reject it or edit its arguments.',
+      docs: 'human-tool-approval',
+      videos: [{ yt: '9VAKbfh13u4' }],
+      reads: [{ t: 'Human-in-the-loop tool approval (Laravel News)', u: 'https://laravel-news.com/laravel-ai-sdk-adds-human-in-the-loop-tool-approval' }],
+      what: `<p>Looking up an order is harmless. Refunding one isn't. With approval, the agent can <em>propose</em> a risky action, but a person has to say yes before it runs.</p>
+<p>The run stops partway and is saved. Someone can approve it seconds or hours later, and the agent carries on from there.</p>`,
+      how: [
+        ['The model calls a risky tool', 'The tool implements <code>Approvable</code>.'],
+        ['The agent pauses', 'Nothing has run yet. The response lists the pending calls.'],
+        ['A person decides', 'They approve, reject with a reason, or edit the arguments.'],
+        ['The run resumes', 'You continue the conversation and pass the decisions as the prompt.']
+      ],
+      code: [
+        { file: 'app/Ai/Tools/RefundOrder.php', src: String.raw`<?php
+
+namespace App\Ai\Tools;
+
+use App\Models\User;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Ai\Approvals\Approval;
+use Laravel\Ai\Concerns\InteractsWithApprovals;
+use Laravel\Ai\Contracts\Approvable;
+use Laravel\Ai\Contracts\Tool;
+use Laravel\Ai\Tools\Request;
+use Stringable;
+
+class RefundOrder implements Approvable, Tool
+{
+    use InteractsWithApprovals;
+
+    public function __construct(private User $user) {}
+
+    public function description(): Stringable|string
+    {
+        return 'Refund part or all of a customer order.';
+    }
+
+    // Small refunds go straight through. Bigger ones need a person.
+    protected function needsApproval(Request $request): Approval|bool
+    {
+        return $request['amount'] <= 10
+            ? false
+            : Approval::required('This refund is over 10.');
+    }
+
+    public function handle(Request $request): Stringable|string
+    {
+        $order = $this->user->orders()->findOrFail($request['order_id']);
+        $order->refund($request['amount']); // your own refund method
+
+        return "Refunded {$request['amount']} on order {$order->id}.";
+    }
+
+    public function schema(JsonSchema $schema): array
+    {
+        return [
+            'order_id' => $schema->integer()->required(),
+            'amount' => $schema->number()->min(1)->required(),
+        ];
+    }
+}` },
+        { file: 'Pause', note: 'The agent must remember conversations for this to work.', src: String.raw`$response = (new SupportAgent)
+    ->forUser($user)
+    ->prompt('Please refund 45 on order 1042.');
+
+if ($response->hasPendingApprovals()) {
+    foreach ($response->pendingApprovals as $approval) {
+        // Show these to the person who decides.
+        dump($approval->id, $approval->tool, $approval->arguments, $approval->reason);
+    }
+}` },
+        { file: 'Resume', src: String.raw`use App\Ai\Agents\SupportAgent;
+use Laravel\Ai\Approvals\Decision;
+use Laravel\Ai\Approvals\Decisions;
+
+// Check that this person may decide on this conversation first.
+$response = (new SupportAgent)
+    ->continue($conversationId, as: $user)
+    ->prompt(Decisions::from([
+        'call_abc' => Decision::approve(),
+        'call_def' => Decision::reject('Past the 30-day window.'),
+        'call_ghi' => Decision::edit(['order_id' => 1042, 'amount' => 20]),
+    ]));` }
+      ],
+      tips: [
+        'The agent needs history to resume. Use <code>RemembersConversations</code>, or pass the messages with <code>withMessages()</code>.',
+        'Every pending call needs a decision. Use <code>->rejectRemaining()</code> to cover the ones you didn\'t list.',
+        'The SDK doesn\'t check who is approving. Authorize that person yourself.',
+        'If the model fails after an approval, the tool has already run. Continue with a normal message; don\'t send the approval again.'
+      ],
+      quiz: [
+        { q: 'When the agent pauses, has the refund happened?', a: ['Yes, but it can be undone', 'No, the tool hasn\'t run', 'Only partly'], c: 1, why: 'The pause comes before handle() runs.' },
+        { q: 'Why does approval need conversation history?', a: ['To pick up the paused run where it stopped', 'To write a chat title', 'To save tokens'], c: 0, why: 'The decision may come much later in a new request, so the paused turn has to be loaded again.' }
+      ],
+      task: 'Make a delete or send-email tool approvable. Reject the first call with a reason and see how the agent responds.'
+    },
+    {
+      id: 'mcp',
+      title: 'MCP tools',
+      tag: 'Connect your agent to external MCP servers, or expose your app as an MCP server.',
+      docs: 'mcp-tools',
+      videos: [{ yt: '099D8ubK8KE' }],
+      laracasts: [13],
+      reads: [
+        { t: 'Laravel AI agents now support MCP servers (Laravel blog)', u: 'https://laravel.com/blog/laravel-ai-agents-now-support-mcp-servers' },
+        { t: 'Laravel MCP documentation', u: 'https://laravel.com/docs/mcp' }
+      ],
+      what: `<p>MCP (Model Context Protocol) is a shared standard for connecting AI to tools. It's often compared to USB: any MCP app can plug into any MCP server.</p>
+<p>It goes both ways:</p>
+<ul><li><strong>Your agent as the client.</strong> Use tools that someone else built, such as GitHub's.</li>
+<li><strong>Your app as the server.</strong> Let Claude, an editor or another agent use your app's features.</li></ul>`,
+      how: [
+        ['Connect to a server', 'The client opens a web address or starts a local command.'],
+        ['Ask what it offers', 'The server returns its tools with descriptions and schemas.'],
+        ['Spread them into tools()', 'The SDK wraps each one like a normal tool.'],
+        ['The agent calls them', 'The call goes to the MCP server and the result comes back.']
+      ],
+      code: [
+        { file: 'Terminal', lang: 'bash', src: String.raw`composer require laravel/mcp
+php artisan make:mcp-server SupportServer
+php artisan make:mcp-tool TriageTicketTool` },
+        { file: 'Use someone else\'s tools', note: 'Inside your agent class.', src: String.raw`<?php
+
+namespace App\Ai\Agents;
+
+use Laravel\Ai\Contracts\Agent;
+use Laravel\Ai\Contracts\HasTools;
+use Laravel\Ai\Promptable;
+use Laravel\Mcp\Client;
+
+class DevAgent implements Agent, HasTools
+{
+    use Promptable;
+
+    public function instructions(): string
+    {
+        return 'You help the team look up project information.';
+    }
+
+    public function tools(): iterable
+    {
+        return [
+            ...Client::web('https://mcp.example.com')
+                ->withToken(config('services.example_mcp.token'))
+                ->tools(),
+        ];
+    }
+}` },
+        { file: 'app/Mcp/Tools/TriageTicketTool.php', note: 'Offer your own feature to other AI apps.', src: String.raw`<?php
+
+namespace App\Mcp\Tools;
+
+use App\Ai\Agents\TicketClassifier;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Response;
+use Laravel\Mcp\Server\Attributes\Description;
+use Laravel\Mcp\Server\Tool;
+
+#[Description('Classifies a support ticket by category and priority.')]
+class TriageTicketTool extends Tool
+{
+    public function handle(Request $request): Response
+    {
+        $data = $request->validate(['message' => 'required|string|max:5000']);
+
+        $result = (new TicketClassifier)->prompt($data['message']);
+
+        return Response::text("{$result['category']} / {$result['priority']}");
+    }
+
+    public function schema(JsonSchema $schema): array
+    {
+        return [
+            'message' => $schema->string()
+                ->description('The customer message to classify.')
+                ->required(),
+        ];
+    }
+}` },
+        { file: 'routes/ai.php', note: 'Add TriageTicketTool to the server\'s $tools array, then register the server.', src: String.raw`use App\Mcp\Servers\SupportServer;
+use Laravel\Mcp\Facades\Mcp;
+
+Mcp::web('/mcp/support', SupportServer::class)
+    ->middleware(['auth:sanctum', 'throttle:mcp']);` }
+      ],
+      tips: [
+        'Only connect to servers you trust. Their tool descriptions and results go straight into your agent\'s context.',
+        'Protect your own web server with authentication and throttling, like any public API.',
+        'There are two similar classes: <code>Laravel\\Ai\\Contracts\\Tool</code> for your agents and <code>Laravel\\Mcp\\Server\\Tool</code> for MCP servers.',
+        'Don\'t want every tool? The client returns a collection, so you can filter it first.'
+      ],
+      changed: 'SDK 1.0 needs <code>laravel/mcp</code> version 1.0 or newer. The video on this page is from February 2026, before that release.',
+      quiz: [
+        { q: 'You want Claude Desktop to classify tickets using your app. What do you build?', a: ['An MCP client', 'An MCP server', 'A sub-agent'], c: 1, why: 'A server offers tools. The client is the side that uses them.' },
+        { q: 'What does the ... in ...Client::web(...)->tools() do?', a: ['Runs the tools in parallel', 'Unpacks the collection into the tools array', 'Marks the tools as optional'], c: 1, why: 'tools() returns a collection, and PHP\'s spread operator adds each item to your array.' }
+      ],
+      task: 'Expose your <code>TicketClassifier</code> as an MCP tool, then test it with <code>php artisan mcp:inspector mcp/support</code>.'
+    },
+    {
+      id: 'configuration',
+      title: 'Configuration and prompt caching',
+      tag: 'PHP attributes set the model, max steps and temperature. UseCheapestModel and UseSmartestModel pick a model automatically.',
+      docs: 'agent-configuration',
+      videos: [],
+      reads: [{ t: 'Prompt caching (Laravel docs)', u: 'https://laravel.com/docs/ai-sdk#prompt-caching' }],
+      what: `<p>Attributes are the settings panel for an agent. They sit above the class, so you can see at a glance which model it uses and how far it may go.</p>
+<p><strong>Prompt caching</strong> is a discount for repeating yourself. Every call sends the same long instructions and tool list. With caching, the provider stores that opening part and charges less to read it again.</p>
+<p>OpenAI, Gemini, Groq, DeepSeek and xAI cache automatically. Anthropic and Bedrock cache only when you ask.</p>`,
+      how: [
+        ['Set attributes', 'Laravel reads them each time the agent runs.'],
+        ['Call-time values win', 'Passing <code>model:</code> to <code>prompt()</code> overrides the attribute.'],
+        ['First call writes the cache', 'The provider stores the start of the prompt, for five minutes by default.'],
+        ['Later calls read it', 'The same opening text is billed at a lower rate.']
+      ],
+      code: [
+        { file: 'app/Ai/Agents/PolicyAgent.php', note: 'Fixed model, with caching on.', src: String.raw`<?php
+
+namespace App\Ai\Agents;
+
+use Laravel\Ai\Attributes\CacheInstructions;
+use Laravel\Ai\Attributes\CacheToolDefinitions;
+use Laravel\Ai\Attributes\MaxSteps;
+use Laravel\Ai\Attributes\MaxTokens;
+use Laravel\Ai\Attributes\Model;
+use Laravel\Ai\Attributes\Provider;
+use Laravel\Ai\Attributes\Timeout;
+use Laravel\Ai\Contracts\Agent;
+use Laravel\Ai\Enums\Lab;
+use Laravel\Ai\Promptable;
+
+#[Provider(Lab::Anthropic)]
+#[Model('claude-opus-5-5')]
+#[MaxSteps(8)]
+#[MaxTokens(4096)]
+#[Timeout(120)]
+#[CacheInstructions]
+#[CacheToolDefinitions]
+class PolicyAgent implements Agent
+{
+    use Promptable;
+
+    public function instructions(): string
+    {
+        // Long text that rarely changes is ideal for caching.
+        return file_get_contents(resource_path('ai/policy-handbook.md'));
+    }
+}` },
+        { file: 'Let Laravel pick the model', src: String.raw`use Laravel\Ai\Attributes\UseCheapestModel;
+use Laravel\Ai\Contracts\Agent;
+use Laravel\Ai\Promptable;
+
+#[UseCheapestModel]
+class TagSuggester implements Agent
+{
+    use Promptable;
+
+    public function instructions(): string
+    {
+        return 'Suggest three short tags for the text.';
+    }
+}` },
+        { file: 'Check that caching works', src: String.raw`$response = (new PolicyAgent)->prompt('Can I return a gift?');
+
+$response->usage->cacheWriteInputTokens; // high on the first call
+$response->usage->cacheReadInputTokens;  // high on the next calls` }
+      ],
+      table: {
+        head: ['Attribute', 'What it controls'],
+        rows: [
+          ['Provider, Model', 'Who answers, and with which model'],
+          ['MaxSteps', 'How many model round trips one run may take'],
+          ['MaxTokens', 'The longest reply allowed'],
+          ['Timeout', 'Seconds to wait (60 by default)'],
+          ['Temperature, TopP', 'How varied the wording is'],
+          ['UseCheapestModel', 'Simple, high-volume work'],
+          ['UseSmartestModel', 'Hard reasoning']
+        ]
+      },
+      tips: [
+        'Current Claude models, including Opus 5.5 and Sonnet 5.5, want <code>temperature</code> and <code>top_p</code> left out, and some values return a 400 error. Steer the style through your instructions instead.',
+        'Don\'t cache instructions that change on every call, like ones containing today\'s date. You\'d pay to write the cache and never read it.',
+        'UseCheapestModel and UseSmartestModel can switch models when you update the SDK. Set <code>#[Model]</code> when you need steady cost and behavior.'
+      ],
+      quiz: [
+        { q: 'Your instructions start with the current time. What happens to caching?', a: ['It works as normal', 'It writes a new cache each time and never reuses it', 'It throws an error'], c: 1, why: 'The cache only matches when the opening text is identical.' },
+        { q: 'Which agent suits UseCheapestModel?', a: ['A tag suggester', 'A legal contract reviewer', 'A multi-step planner'], c: 0, why: 'Short, simple, high-volume tasks rarely need the most capable model.' }
+      ],
+      task: 'Add the two caching attributes to an agent with long instructions. Prompt it twice and compare the cache numbers.'
+    }
+  ]
+});

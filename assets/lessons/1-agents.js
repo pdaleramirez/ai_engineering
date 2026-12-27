@@ -14,7 +14,12 @@ COURSE.push({
       videos: [{ yt: 'l-UQI-Wy10o' }],
       what: `<p>An agent is a normal PHP class that describes one AI assistant. It says who the assistant is, what it may do and what its answers look like. You write that once, then call it from a controller, a job or a command.</p>
 <p>Think of it as a job description. The AI model is the new hire, and the agent class is the page you hand them on day one.</p>
-<p>The class never mentions how OpenAI or Anthropic work, so you can swap the provider and keep your code.</p>`,
+<p>The class never mentions how OpenAI or Anthropic work, so you can swap the provider and keep your code.</p>
+<p><strong>How does it know what to answer?</strong> It has only three things to work with:</p>
+<ul><li><strong>Its training.</strong> The model already knows language and general facts, such as that Cebu is in the Philippines.</li>
+<li><strong>Your <code>instructions()</code>.</strong> The rules and facts you write for it.</li>
+<li><strong>The message in <code>prompt()</code>.</strong> What the user just asked.</li></ul>
+<p>It knows nothing about your shop until you tell it. Ask "Do you ship to Cebu?" without giving it your shipping policy, and it can only say it isn't sure, or guess. That's why the sample below puts the shop's facts in the instructions.</p>`,
       how: [
         ['You prompt the agent', 'Your code calls <code>prompt()</code> with the user\'s message.'],
         ['The SDK builds the request', 'It joins your instructions, the message, any history and any tools into the format your provider expects.'],
@@ -23,7 +28,7 @@ COURSE.push({
       ],
       code: [
         { file: 'Terminal', lang: 'bash', src: String.raw`php artisan make:agent SupportAgent` },
-        { file: 'app/Ai/Agents/SupportAgent.php', src: String.raw`<?php
+        { file: 'app/Ai/Agents/SupportAgent.php', note: 'The shop facts are the only shop data this agent has.', src: String.raw`<?php
 
 namespace App\Ai\Agents;
 
@@ -40,11 +45,17 @@ class SupportAgent implements Agent
         return <<<'PROMPT'
         You are a friendly support rep for an online shop.
         Keep answers under four sentences.
-        If you are not sure, say so. Never invent order details.
+        Answer shop questions only from the facts below.
+        If the answer is not there, say you are not sure. Never guess.
+
+        Shop facts:
+        - We ship anywhere in the Philippines, including Cebu.
+        - Delivery takes 3 to 5 working days.
+        - Returns are accepted within 30 days.
         PROMPT;
     }
 }` },
-        { file: 'routes/web.php', note: 'Try the agent from the browser.', src: String.raw`use App\Ai\Agents\SupportAgent;
+        { file: 'routes/web.php', note: 'Try it from the browser. It can answer this because the shipping fact is in its instructions.', src: String.raw`use App\Ai\Agents\SupportAgent;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/ask', function () {
@@ -66,6 +77,18 @@ $response = (new SupportAgent)->prompt(
     timeout: 120,
 );` }
       ],
+      table: {
+        title: 'Where the answers come from',
+        head: ['The agent needs', 'How it gets it', 'Lesson'],
+        rows: [
+          ['A few fixed facts', 'You write them in <code>instructions()</code>', 'This one'],
+          ['Live data, such as order 1042', 'It asks your PHP code to look it up', '<a href="#tools">Tools</a>'],
+          ['Earlier messages in the chat', 'They are loaded from your database', '<a href="#memory">Conversation memory</a>'],
+          ['Many articles or policies', 'It searches them by meaning', '<a href="#embeddings">Embeddings</a>'],
+          ['Long PDFs', 'The AI provider searches them', '<a href="#vector-stores">Files and vector stores</a>'],
+          ['Current news or courier delays', 'It searches the web', '<a href="#provider-tools">Provider tools</a>']
+        ]
+      },
       tips: [
         'Put rules in <code>instructions()</code> and the user\'s words in <code>prompt()</code>. Mixing them makes prompt injection easier.',
         'For a quick one-off, skip the class: <code>agent(instructions: \'...\')->prompt(\'...\')</code> makes an anonymous agent.',
@@ -73,10 +96,11 @@ $response = (new SupportAgent)->prompt(
       ],
       changed: 'If the video prints <code>promptTokens</code> and <code>completionTokens</code>, use <code>inputTokens</code> and <code>outputTokens</code> now.',
       quiz: [
+        { q: 'Your instructions don\'t mention gift wrapping, and a customer asks about it. What does the agent know?', a: ['It looks it up in your database', 'Nothing about your shop\'s policy', 'It finds the answer on your website'], c: 1, why: 'It only has its training, your instructions and the message. Tell it to say it isn\'t sure, or it may guess.' },
         { q: 'Where do the assistant\'s standing rules belong?', a: ['In the prompt() text', 'In the instructions() method', 'In config/ai.php'], c: 1, why: 'instructions() becomes the system prompt and applies to every call. prompt() carries just this one message.' },
         { q: 'What must you rewrite to move an agent from OpenAI to Anthropic?', a: ['The whole class', 'The instructions only', 'Nothing in the class'], c: 2, why: 'You change the provider at the call, in an attribute or in config. The agent itself stays the same.' }
       ],
-      task: 'Make a <code>SupportAgent</code> for a shop you know. Ask it something it can\'t know, like an order status, and read how it answers. That gap is why the Tools lesson exists.'
+      task: 'Write three facts about a shop you know into the instructions. Ask about one of them, then ask for an order status. The agent can\'t know the second answer, and that gap is why the Tools lesson exists.'
     },
     {
       id: 'structured-output',

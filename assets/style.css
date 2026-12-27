@@ -116,6 +116,7 @@ kbd{font:600 13px var(--mono);border:1px solid var(--rule);border-radius:4px;pad
 .file header b{font:600 14px/1.4 var(--mono);overflow-wrap:anywhere}.file header p{margin:2px 0 0;font-size:15px;color:#b4bbc5}
 .copy{flex:none;min-height:44px;padding:0 14px;font-size:15px;font-weight:600;border-radius:6px}.copy:hover{background:#2c333e}
 .out{border-top:1px solid #2a3038;background:#0b0e12}.out p{margin:0;padding:12px 18px 0;font-size:15px;line-height:1.45;color:#b4bbc5}.out p b{display:block;color:#fff}pre{margin:0;padding:16px 18px;overflow-x:auto;font:14px/1.65 var(--mono);tab-size:4}
+.out p.about{padding-bottom:14px}
 .out pre{padding-top:8px;white-space:pre-wrap;overflow-wrap:anywhere}
 pre,code{font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0}
 pre code{all:unset;font:inherit;font-variant-ligatures:none;font-feature-settings:"liga" 0,"calt" 0}

@@ -21,26 +21,27 @@ const SETUP = {
 cd support-desk
 composer require laravel/ai
 php artisan vendor:publish --provider="Laravel\Ai\AiServiceProvider"
-php artisan migrate`, out: { for: 'The last command ends like this', text: String.raw`INFO  Running migrations.
+php artisan migrate`, about: 'Creates a new Laravel app called support-desk, adds the AI SDK, copies its settings to config/ai.php and creates the tables that store conversations.', out: { for: 'The last command ends like this', text: String.raw`INFO  Running migrations.
 
 2026_01_11_000001_create_agent_conversations_table ... 12.40ms DONE` } },
     { file: '.env', lang: 'bash', note: 'Add the key for each provider you plan to use.', src: String.raw`OPENAI_API_KEY=
 ANTHROPIC_API_KEY=
-GEMINI_API_KEY=` },
+GEMINI_API_KEY=`, about: 'Paste each key right after the = sign. You only need keys for the providers you use. Never put this file in Git.', in: { for: 'With a made-up key', text: String.raw`OPENAI_API_KEY=sk-your-key-goes-here` } },
     { file: 'config/ai.php', note: 'Each kind of task has its own default provider.', src: String.raw`'default' => 'openai',
 'default_for_images' => 'gemini',
 'default_for_audio' => 'openai',
 'default_for_transcription' => 'openai',
 'default_for_embeddings' => 'openai',
 'default_for_reranking' => 'cohere',
-'default_for_classification' => 'typesafe',`, out: { for: 'Check it in php artisan tinker', text: String.raw`> config('ai.default')
+'default_for_classification' => 'typesafe',`, about: 'Laravel uses these when your code doesn\'t name a provider. To make Anthropic answer by default, change \'default\' to \'anthropic\'.', out: { for: 'Check it in php artisan tinker', text: String.raw`> config('ai.default')
 = "openai"
 
 > config('ai.default_for_images')
 = "gemini"` }, skip: true },
     { file: 'php artisan tinker', note: 'Your first reply.', src: String.raw`use function Laravel\Ai\agent;
 
-echo agent(instructions: 'You are a cheerful assistant.')->prompt('Say hello in Tagalog.');`, out: { text: String.raw`Kumusta! Magandang araw sa iyo!` } }
+echo agent(instructions: 'You are a cheerful assistant.')->prompt('Say hello in Tagalog.');`, in: { text: String.raw`Instructions: You are a cheerful assistant.
+Message:      Say hello in Tagalog.` }, out: { text: String.raw`Kumusta! Magandang araw sa iyo!` } }
   ],
   tips: [
     'Samples that show only a method leave out the <code>use</code> lines above the class. Your editor can add them for you.',

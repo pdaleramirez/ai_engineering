@@ -33,7 +33,7 @@ COURSE.push({
         $table->vector('embedding', dimensions: 1536)->index();
         $table->timestamps();
     });
-}`, out: { for: 'After php artisan migrate', text: String.raw`INFO  Running migrations.
+}`, about: 'Creates the articles table. The vector column holds 1,536 numbers per article, which must match the dimensions you ask for later.', out: { for: 'After php artisan migrate', text: String.raw`INFO  Running migrations.
 
 2026_12_28_000000_create_articles_table ... 38.15ms DONE` } },
         { file: 'app/Models/Article.php', src: String.raw`<?php
@@ -51,7 +51,7 @@ class Article extends Model
     {
         return ['embedding' => AsVector::class];
     }
-}`, out: { for: '$article->embedding, which is a list of 1,536 numbers', text: String.raw`[0.0132, -0.0274, 0.0051, 0.0418, ...]` } },
+}`, about: 'AsVector turns the stored value into a normal PHP list of numbers, and back again when you save.', in: { for: 'The text those numbers stand for', text: String.raw`Damaged items can be returned within 30 days.` }, out: { for: '$article->embedding, which is a list of 1,536 numbers', text: String.raw`[0.0132, -0.0274, 0.0051, 0.0418, ...]` } },
         { file: 'Store articles with embeddings', note: 'One request handles the whole batch.', src: String.raw`use App\Models\Article;
 use Laravel\Ai\Embeddings;
 
@@ -67,13 +67,14 @@ $vectors = Embeddings::for(array_column($articles, 'content'))
 
 foreach ($articles as $i => $article) {
     Article::create([...$article, 'embedding' => $vectors[$i]]);
-}`, out: { for: 'The articles table', text: String.raw`id  title     content                                        embedding
+}`, in: { for: 'Two articles', text: String.raw`Returns:  Damaged items can be returned within 30 days.
+Shipping: Orders ship in two working days.` }, out: { for: 'The articles table', text: String.raw`id  title     content                                        embedding
 1   Returns   Damaged items can be returned within 30 days.  [0.0132, -0.0274, ...]
 2   Shipping  Orders ship in two working days.               [-0.0087, 0.0195, ...]` } },
         { file: 'Search by meaning', note: 'Pass plain text and Laravel embeds it for you.', src: String.raw`$matches = Article::query()
     ->whereVectorSimilarTo('embedding', 'my package arrived broken', minSimilarity: 0.4)
     ->limit(3)
-    ->get();`, out: { for: '$matches->pluck(\'title\'). It finds the right article, even though "broken" is not in it.', text: String.raw`["Returns"]` } },
+    ->get();`, about: 'minSimilarity goes from 0 to 1. A higher number means stricter matches.', in: { text: String.raw`my package arrived broken` }, out: { for: '$matches->pluck(\'title\'). It finds the right article, even though "broken" is not in it.', text: String.raw`["Returns"]` } },
         { file: 'Give the search to your agent', note: 'This turns search into RAG.', frag: true, src: String.raw`public function tools(): iterable
 {
     return [
@@ -84,7 +85,7 @@ foreach ($articles as $i => $article) {
             limit: 5,
         )->withDescription('Search our help articles for shop policies.'),
     ];
-}`, out: { for: 'What the tool gives the agent, and the reply it writes from it', text: String.raw`Relevant results found. They are listed below in order of relevance:
+}`, in: { for: 'A customer\'s message', text: String.raw`My package arrived broken. What can I do?` }, out: { for: 'What the tool gives the agent, and the reply it writes from it', text: String.raw`Relevant results found. They are listed below in order of relevance:
 
 [
     {
@@ -160,10 +161,11 @@ class BuildKnowledgeBase extends Command
 
         return self::SUCCESS;
     }
-}`, out: { for: 'php artisan kb:build with two PDFs. OpenAI uses the same ID for the document and the file.', text: String.raw`returns.pdf file-abc123 file-abc123
+}`, in: { for: 'Two files in storage/app/policies', text: String.raw`returns.pdf
+shipping.pdf` }, out: { for: 'After php artisan kb:build. OpenAI uses the same ID for the document and the file.', text: String.raw`returns.pdf file-abc123 file-abc123
 shipping.pdf file-def456 file-def456
 Add to .env: AI_STORE_ID=vs_xyz789` } },
-        { file: 'config/services.php', skip: true, src: String.raw`'ai_store' => ['id' => env('AI_STORE_ID')],`, out: { for: 'Check it in php artisan tinker', text: String.raw`> config('services.ai_store.id')
+        { file: 'config/services.php', skip: true, src: String.raw`'ai_store' => ['id' => env('AI_STORE_ID')],`, about: 'Lets your code read the store\'s ID from .env.', in: { for: 'In .env', text: String.raw`AI_STORE_ID=vs_xyz789` }, out: { for: 'Check it in php artisan tinker', text: String.raw`> config('services.ai_store.id')
 = "vs_xyz789"` } },
         { file: 'app/Ai/Agents/PolicyAgent.php', src: String.raw`<?php
 
@@ -192,18 +194,17 @@ class PolicyAgent implements Agent, HasTools
             ),
         ];
     }
-}`, out: { for: 'Two questions sent to this agent', text: String.raw`You:   How long do I have to return a damaged item?
-Agent: You have 30 days from delivery to return a damaged item.
-
-You:   Do you match prices from other shops?
-Agent: The policy documents don't cover price matching.` } },
+}`, in: { for: 'Two questions', text: String.raw`1. How long do I have to return a damaged item?
+2. Do you match prices from other shops?` }, out: { for: 'The first is in the documents, but the second is not', text: String.raw`1. You have 30 days from delivery to return a damaged item.
+2. The policy documents don't cover price matching.` } },
         { file: 'Just one document?', note: 'Skip the store and attach the file.', src: String.raw`use App\Ai\Agents\SupportAgent;
 use Laravel\Ai\Files\Document;
 
 $response = (new SupportAgent)->prompt(
     'Summarize this invoice.',
     attachments: [Document::fromStorage('invoices/1042.pdf')],
-);`, out: { for: 'echo $response', text: String.raw`Invoice 1042 is for one blue ceramic mug at 45.00, paid on December 26.` } }
+);`, in: { text: String.raw`Message: Summarize this invoice.
+File:    invoices/1042.pdf (one blue ceramic mug, 45.00, paid December 26)` }, out: { for: 'echo $response', text: String.raw`Invoice 1042 is for one blue ceramic mug at 45.00, paid on December 26.` } }
       ],
       table: {
         head: ['Question', 'Your own database', 'Provider vector store'],
@@ -257,8 +258,8 @@ $best = Article::query()
         query: $question,
         limit: 3,
         provider: Lab::Cohere,
-    );`, out: { for: 'The order of the titles, before and after', text: String.raw`Before: Shipping, Returns, Damaged items, Gift cards, ... (30 articles)
-After:  Damaged items, Returns, Shipping (the best 3)` } },
+    );`, about: 'The search finds 30 articles quickly. Reranking then reads them more carefully and keeps the best three.', in: { for: 'The question, and the titles in the order the search found them', text: String.raw`Question: my package arrived broken
+Titles:   Shipping, Returns, Damaged items, Gift cards, ... (30 articles)` }, out: { for: '$best->pluck(\'title\')', text: String.raw`["Damaged items", "Returns", "Shipping"]` } },
         { file: 'Rerank plain text', src: String.raw`use Laravel\Ai\Reranking;
 
 $response = Reranking::of([
@@ -269,7 +270,11 @@ $response = Reranking::of([
 
 $response->first()->document; // the Laravel line
 $response->first()->score;    // how good the match is
-$response->first()->index;    // its place in the original list`, out: { text: String.raw`$response->first()->document  "Laravel is a PHP web application framework."
+$response->first()->index;    // its place in the original list`, in: { text: String.raw`Query: PHP frameworks
+
+0. Django is a Python web framework.
+1. Laravel is a PHP web application framework.
+2. React is a JavaScript library.` }, out: { text: String.raw`$response->first()->document  "Laravel is a PHP web application framework."
 $response->first()->score     0.98
 $response->first()->index     1    (counting starts at 0)` } },
         { file: 'Use it inside an agent', note: 'Search wide, rerank, then return the best three.', frag: true, src: String.raw`public function tools(): iterable
@@ -283,7 +288,7 @@ $response->first()->index     1    (counting starts at 0)` } },
                 ->rerank(['title', 'content'], $query, limit: 3);
         }),
     ];
-}`, out: { for: 'What the agent gets when it searches for "broken package" (shortened)', text: String.raw`Relevant results found. They are listed below in order of relevance:
+}`, in: { for: 'What the agent searches for', text: String.raw`{"query": "broken package"}` }, out: { for: 'What the agent gets back (shortened)', text: String.raw`Relevant results found. They are listed below in order of relevance:
 
 [
     { "id": 7, "title": "Damaged items", ... },

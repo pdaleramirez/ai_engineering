@@ -77,6 +77,51 @@ $response = (new SupportAgent)->prompt(
     timeout: 120,
 );` }
       ],
+      ways: {
+        title: 'Three ways to create an agent',
+        intro: 'You always create an agent first, then prompt it. For now, use the first way. The other two are for when you need them.',
+        items: [
+          { name: 'Use new for an agent you\'ll reuse', text: `<p>You wrote a <code>SupportAgent.php</code> file, and <code>new</code> creates an agent from it. Most of the time, this is all you need.</p>`,
+            code: [{ file: 'The normal way', src: String.raw`$response = (new SupportAgent)->prompt('Do you ship to Cebu?');` }] },
+          { name: 'Use agent() for one small job', text: `<p>A whole file is too much for a job you do in one place, so write the instructions right where you use them. This is called an <strong>anonymous agent</strong>, because it has no class name.</p>
+<p>A class is like a permanent employee with a written job description. <code>agent()</code> is like asking someone for a one-time favor.</p>`,
+            code: [{ file: 'No class needed', src: String.raw`use function Laravel\Ai\agent;
+
+$response = agent(instructions: 'Translate the text to Tagalog.')
+    ->prompt('Your order has shipped.');
+
+echo $response;` }] },
+          { name: 'Use make() when the agent needs another class', text: `<p>Here the shop facts come from a <code>ShopSettings</code> class you wrote, so the agent can't work without one. With <code>new</code> you have to pass it in yourself. With <code>make()</code>, Laravel does it for you.</p>
+<p>The part of Laravel that does this is called the <strong>container</strong>. It sees what a constructor asks for, creates it and passes it in. You've probably used it already: when you write <code>store(Request $request)</code> in a controller, the container supplies that <code>$request</code>.</p>`,
+            code: [
+              { file: 'app/Ai/Agents/SupportAgent.php', note: 'This agent needs a ShopSettings object.', src: String.raw`<?php
+
+namespace App\Ai\Agents;
+
+use App\Services\ShopSettings;
+use Laravel\Ai\Contracts\Agent;
+use Laravel\Ai\Promptable;
+
+class SupportAgent implements Agent
+{
+    use Promptable;
+
+    public function __construct(private ShopSettings $settings) {}
+
+    public function instructions(): string
+    {
+        return "You are a support rep. Shop facts: {$this->settings->facts()}";
+    }
+}` },
+              { file: 'Creating it', src: String.raw`new SupportAgent;                    // Error: too few arguments
+new SupportAgent(new ShopSettings);  // works, you supply it
+SupportAgent::make();                // works, Laravel supplies it
+
+// If the constructor also asks for a user, pass that and Laravel fills in the rest.
+SupportAgent::make(user: $user);` }
+            ] }
+        ]
+      },
       table: {
         title: 'Where the answers come from',
         head: ['The agent needs', 'How it gets it', 'Lesson'],
@@ -90,9 +135,7 @@ $response = (new SupportAgent)->prompt(
         ]
       },
       tips: [
-        'Put rules in <code>instructions()</code> and the user\'s words in <code>prompt()</code>. Mixing them makes prompt injection easier.',
-        'For a quick one-off, skip the class: <code>agent(instructions: \'...\')->prompt(\'...\')</code> makes an anonymous agent.',
-        'Use <code>SupportAgent::make()</code> when the constructor needs something from Laravel\'s container.'
+        'Put rules in <code>instructions()</code> and the user\'s words in <code>prompt()</code>. Mixing them makes prompt injection easier.'
       ],
       changed: 'If the video prints <code>promptTokens</code> and <code>completionTokens</code>, use <code>inputTokens</code> and <code>outputTokens</code> now.',
       quiz: [

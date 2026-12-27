@@ -157,6 +157,7 @@
     add('what', 'What it is', `<div class="prose">${l.what}</div>${l.videos.length ? '' : '<p class="meta">Your guide lists no video for this feature, so this lesson is reading only.</p>'}`);
     add('how', 'How it works', `<ol class="steps">${l.how.map(([a, b]) => `<li><b>${a}</b>${b}</li>`).join('')}</ol>`);
     add('code', 'Sample code', l.code.map(codeBlock).join(''));
+    if (l.ways) add('ways', l.ways.title, `<p>${l.ways.intro}</p>${l.ways.items.map((w) => `<h3>${w.name}</h3><div class="prose">${w.text}</div>${w.code.map(codeBlock).join('')}`).join('')}`);
     if (l.table) add('compare', l.table.title || 'At a glance', `<div class="scroll"><table><thead><tr>${l.table.head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${l.table.rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
     add('tips', 'Good to know', `<ul class="tips">${l.tips.map((t) => `<li>${t}</li>`).join('')}</ul>${l.videos.length ? '' : (reads ? `<ul class="also">${reads}</ul>` : '')}`);
     add('quiz', 'Check yourself', l.quiz.map((q, n) => `<fieldset data-q="${n}"><legend>${esc(q.q)}</legend>${q.a.map((a, k) => `<button class="opt" data-a="${k}">${esc(a)}</button>`).join('')}<p class="why" aria-live="polite"></p></fieldset>`).join(''));
@@ -237,6 +238,7 @@
     return [
       e('', l.title, null, 100), e('', l.tag, null, 60), e('What it is', plain(l.what), 's-what', 30),
       ...l.how.map(([a, b]) => e('How it works', `${a}. ${plain(b)}`, 's-how', 20)),
+      ...(l.ways ? l.ways.items.flatMap((w) => [e(l.ways.title, `${w.name}. ${plain(w.text)}`, 's-ways', 25), ...w.code.map((c) => e(c.file, c.src.replace(/\s+/g, ' '), 's-ways', 15))]) : []),
       ...l.tips.map((t) => e('Good to know', plain(t), 's-tips', 20)),
       ...l.code.map((c) => e(c.file, c.src.replace(/\s+/g, ' '), 's-code', 15)),
       ...l.videos.flatMap((v) => VIDEOS[v.yt].ch.map(([n]) => e('Video chapter', n, 's-watch', 12))),

@@ -27,7 +27,7 @@ COURSE.push({
         ['You get a response object', 'It holds the text, the token usage, and which provider and model answered.']
       ],
       code: [
-        { file: 'Terminal', lang: 'bash', src: String.raw`php artisan make:agent SupportAgent` },
+        { file: 'Terminal', lang: 'bash', src: String.raw`php artisan make:agent SupportAgent`, out: { text: String.raw`INFO  Agent [app/Ai/Agents/SupportAgent.php] created successfully.` } },
         { file: 'app/Ai/Agents/SupportAgent.php', note: 'The shop facts are the only shop data this agent has.', src: String.raw`<?php
 
 namespace App\Ai\Agents;
@@ -54,7 +54,11 @@ class SupportAgent implements Agent
         - Returns are accepted within 30 days.
         PROMPT;
     }
-}` },
+}`, out: { for: 'Two questions sent to this agent', text: String.raw`Customer: How long does delivery take?
+Agent:    Delivery takes 3 to 5 working days, anywhere in the Philippines.
+
+Customer: Do you offer gift wrapping?
+Agent:    I'm not sure about gift wrapping. Please check with the shop before you order.` } },
         { file: 'routes/web.php', note: 'Try it from the browser. It can answer this because the shipping fact is in its instructions.', src: String.raw`use App\Ai\Agents\SupportAgent;
 use Illuminate\Support\Facades\Route;
 
@@ -66,7 +70,11 @@ Route::get('/ask', function () {
         'model' => $response->meta->model,
         'input_tokens' => $response->usage->inputTokens,
     ];
-});` },
+});`, out: { for: 'Open /ask in the browser', text: String.raw`{
+  "answer": "Yes, we ship to Cebu! Delivery takes 3 to 5 working days.",
+  "model": "gpt-6.2-sol",
+  "input_tokens": 104
+}` } },
         { file: 'Switch provider for one call', src: String.raw`use App\Ai\Agents\SupportAgent;
 use Laravel\Ai\Enums\Lab;
 
@@ -75,14 +83,16 @@ $response = (new SupportAgent)->prompt(
     provider: Lab::Anthropic,
     model: 'claude-opus-5-5',
     timeout: 120,
-);` }
+);`, out: { for: 'What $response holds', text: String.raw`$response->text            "Yes, we do! Orders to Cebu arrive in 3 to 5 working days."
+$response->meta->provider  "anthropic"
+$response->meta->model     "claude-opus-5-5"` } }
       ],
       ways: {
         title: 'Three ways to create an agent',
         intro: 'You always create an agent first, then prompt it. For now, use the first way. The other two are for when you need them.',
         items: [
           { name: 'Use new for an agent you\'ll reuse', text: `<p>You wrote a <code>SupportAgent.php</code> file, and <code>new</code> creates an agent from it. Most of the time, this is all you need.</p>`,
-            code: [{ file: 'The normal way', src: String.raw`$response = (new SupportAgent)->prompt('Do you ship to Cebu?');` }] },
+            code: [{ file: 'The normal way', src: String.raw`$response = (new SupportAgent)->prompt('Do you ship to Cebu?');`, out: { for: 'echo $response', text: String.raw`Yes, we ship to Cebu! Delivery takes 3 to 5 working days.` } }] },
           { name: 'Use agent() for one small job', text: `<p>A whole file is too much for a job you do in one place, so write the instructions right where you use them. This is called an <strong>anonymous agent</strong>, because it has no class name.</p>
 <p>A class is like a permanent employee with a written job description. <code>agent()</code> is like asking someone for a one-time favor.</p>`,
             code: [{ file: 'No class needed', src: String.raw`use function Laravel\Ai\agent;
@@ -90,7 +100,7 @@ $response = (new SupportAgent)->prompt(
 $response = agent(instructions: 'Translate the text to Tagalog.')
     ->prompt('Your order has shipped.');
 
-echo $response;` }] },
+echo $response;`, out: { text: String.raw`Naipadala na ang iyong order.` } }] },
           { name: 'Use make() when the agent needs another class', text: `<p>Here the shop facts come from a <code>ShopSettings</code> class you wrote, so the agent can't work without one. With <code>new</code> you have to pass it in yourself. With <code>make()</code>, Laravel does it for you.</p>
 <p>The part of Laravel that does this is called the <strong>container</strong>. It sees what a constructor asks for, creates it and passes it in. You've probably used it already: when you write <code>store(Request $request)</code> in a controller, the container supplies that <code>$request</code>.</p>`,
             code: [
@@ -112,13 +122,13 @@ class SupportAgent implements Agent
     {
         return "You are a support rep. Shop facts: {$this->settings->facts()}";
     }
-}` },
+}`, out: { for: 'What instructions() returns, if your ShopSettings holds these two facts', text: String.raw`You are a support rep. Shop facts: We ship anywhere in the Philippines. Delivery takes 3 to 5 working days.` } },
               { file: 'Creating it', src: String.raw`new SupportAgent;                    // Error: too few arguments
 new SupportAgent(new ShopSettings);  // works, you supply it
 SupportAgent::make();                // works, Laravel supplies it
 
 // If the constructor also asks for a user, pass that and Laravel fills in the rest.
-SupportAgent::make(user: $user);` }
+SupportAgent::make(user: $user);`, out: { for: 'The first line fails with this error. The others each give you a working agent.', text: String.raw`ArgumentCountError: Too few arguments to function App\Ai\Agents\SupportAgent::__construct(), 0 passed and exactly 1 expected` } }
             ] }
         ]
       },
@@ -162,7 +172,7 @@ SupportAgent::make(user: $user);` }
         ['You read it like an array', '<code>$response[\'priority\']</code> is ready to save to the database.']
       ],
       code: [
-        { file: 'Terminal', lang: 'bash', src: String.raw`php artisan make:agent TicketClassifier --structured` },
+        { file: 'Terminal', lang: 'bash', src: String.raw`php artisan make:agent TicketClassifier --structured`, out: { text: String.raw`INFO  Agent [app/Ai/Agents/TicketClassifier.php] created successfully.` } },
         { file: 'app/Ai/Agents/TicketClassifier.php', src: String.raw`<?php
 
 namespace App\Ai\Agents;
@@ -196,7 +206,12 @@ class TicketClassifier implements Agent, HasStructuredOutput
             'summary' => $schema->string()->required(),
         ];
     }
-}` },
+}`, out: { for: '$result->toArray() for the ticket "I was charged twice for order 1042. Fix this today!"', text: String.raw`[
+  'category'  => 'billing',
+  'priority'  => 'high',
+  'sentiment' => 'angry',
+  'summary'   => 'Customer was charged twice for order 1042 and wants it fixed today.',
+]` } },
         { file: 'app/Http/Controllers/TicketController.php', note: 'Classify, then save.', frag: true, src: String.raw`public function store(Request $request)
 {
     $data = $request->validate(['message' => 'required|string|max:5000']);
@@ -212,7 +227,16 @@ class TicketClassifier implements Agent, HasStructuredOutput
     ]);
 
     return response()->json($ticket, 201);
-}` },
+}`, out: { for: 'The JSON your app sends back, with status 201', text: String.raw`{
+  "message": "I was charged twice for order 1042. Fix this today!",
+  "category": "billing",
+  "priority": "high",
+  "sentiment": "angry",
+  "summary": "Customer was charged twice for order 1042 and wants it fixed today.",
+  "updated_at": "2026-12-28T02:15:00.000000Z",
+  "created_at": "2026-12-28T02:15:00.000000Z",
+  "id": 1
+}` } },
         { file: 'A list of objects', note: 'When one answer holds many items.', frag: true, src: String.raw`public function schema(JsonSchema $schema): array
 {
     return [
@@ -223,7 +247,12 @@ class TicketClassifier implements Agent, HasStructuredOutput
             ]))
             ->required(),
     ];
-}` }
+}`, out: { for: 'For the message "The app crashes when I upload a photo, and the logo looks blurry."', text: String.raw`[
+  'issues' => [
+    ['title' => 'App crashes on photo upload', 'severity' => 5],
+    ['title' => 'Logo looks blurry', 'severity' => 1],
+  ],
+]` } }
       ],
       tips: [
         'Prefer <code>enum()</code> over a free string. "billing" stays "billing" and never becomes "Billing issue".',
@@ -253,7 +282,7 @@ class TicketClassifier implements Agent, HasStructuredOutput
         ['The model uses the result', 'It reads what you returned, then answers or calls another tool. Each round trip is one step.']
       ],
       code: [
-        { file: 'Terminal', lang: 'bash', src: String.raw`php artisan make:tool LookupOrder` },
+        { file: 'Terminal', lang: 'bash', src: String.raw`php artisan make:tool LookupOrder`, out: { text: String.raw`INFO  Tool [app/Ai/Tools/LookupOrder.php] created successfully.` } },
         { file: 'app/Ai/Tools/LookupOrder.php', src: String.raw`<?php
 
 namespace App\Ai\Tools;
@@ -291,7 +320,11 @@ class LookupOrder implements Tool
             'order_id' => $schema->integer()->min(1)->required(),
         ];
     }
-}` },
+}`, out: { for: 'What handle() returns to the model', text: String.raw`Order 1042, which is theirs:
+{"id":1042,"status":"shipped","total":"45.00","shipped_at":"2026-12-26T02:15:00.000000Z"}
+
+Order 9999, which is not:
+No order with that number was found for this customer.` } },
         { file: 'app/Ai/Agents/SupportAgent.php', note: 'Give the tool to the agent and cap the steps.', src: String.raw`<?php
 
 namespace App\Ai\Agents;
@@ -321,7 +354,9 @@ class SupportAgent implements Agent, HasTools
             new LookupOrder($this->user),
         ];
     }
-}` }
+}`, out: { for: 'What happens when the customer asks "Where is order 1042?"', text: String.raw`1. The model asks for a tool:  LookupOrder {"order_id": 1042}
+2. Your tool answers:          {"id":1042,"status":"shipped","total":"45.00", ...}
+3. The model replies:          Order 1042 shipped on December 26, so it's on its way to you.` } }
       ],
       tips: [
         'The description is what the model reads when choosing. "Get order data" is vague; say what it returns and when to use it.',
@@ -368,7 +403,11 @@ class SupportAgent implements Agent, Conversational
     {
         return 'You are a friendly support rep for an online shop.';
     }
-}` },
+}`, out: { for: 'Two prompts in the same conversation', text: String.raw`Customer: My order number is 1042.
+Agent:    Thanks! How can I help you with order 1042?
+
+Customer: What was my order number again?
+Agent:    Your order number is 1042.` } },
         { file: 'app/Http/Controllers/ChatController.php', note: 'One endpoint for new and existing chats.', src: String.raw`<?php
 
 namespace App\Http\Controllers;
@@ -405,10 +444,13 @@ class ChatController extends Controller
             'conversation_id' => $response->conversationId,
         ];
     }
-}` },
+}`, out: { for: 'The JSON your app sends back. Send the same conversation_id with the next message.', text: String.raw`{
+  "reply": "Thanks! How can I help you with order 1042?",
+  "conversation_id": "019b6312-7c40-7a1e-9f52-3d8e1c6b2a90"
+}` } },
         { file: 'Pick up where they left off', src: String.raw`$response = (new SupportAgent)
     ->continueLastConversation($user)
-    ->prompt('Any update on that order?');` }
+    ->prompt('Any update on that order?');`, out: { for: 'echo $response. The customer said "that order", and the agent knows which one.', text: String.raw`I don't have a new update on order 1042 yet. Would you like me to pass this to our team?` } }
       ],
       tips: [
         'Publish and run the SDK migrations first, or there is nowhere to save messages.',
@@ -456,7 +498,15 @@ Route::post('/chat/stream', function (Request $request) {
         ->then(function (StreamedAgentResponse $response) {
             Log::info('Reply done', ['tokens' => $response->usage->totalTokens()]);
         });
-})->middleware('auth');` },
+})->middleware('auth');`, out: { for: 'What the browser receives, one piece at a time (IDs shortened)', text: String.raw`data: {"id":"01kd1","invocation_id":"019b6","type":"stream_start","provider":"openai","model":"gpt-6.2-sol","timestamp":1798424100,"metadata":null}
+
+data: {"id":"01kd2","invocation_id":"019b6","type":"text_delta","message_id":"msg_1","delta":"Hello! ","timestamp":1798424100}
+
+data: {"id":"01kd3","invocation_id":"019b6","type":"text_delta","message_id":"msg_1","delta":"How can I ","timestamp":1798424101}
+
+data: {"id":"01kd4","invocation_id":"019b6","type":"text_delta","message_id":"msg_1","delta":"help you?","timestamp":1798424101}
+
+data: [DONE]` } },
         { file: 'resources/js/chat.js', lang: 'js', note: 'Read the stream and add each piece to the bubble.', src: String.raw`async function ask(message, bubble) {
   const response = await fetch('/chat/stream', {
     method: 'POST',
@@ -487,17 +537,23 @@ Route::post('/chat/stream', function (Request $request) {
       if (event.type === 'text_delta') bubble.textContent += event.delta;
     }
   }
-}` },
+}`, out: { for: 'The chat bubble as the pieces arrive', text: String.raw`Hello!
+Hello! How can I
+Hello! How can I help you?` } },
         { file: 'Broadcast from a queue', note: 'Use a private channel for private chats.', src: String.raw`use App\Ai\Agents\SupportAgent;
 use Illuminate\Broadcasting\PrivateChannel;
 
 (new SupportAgent)->broadcastOnQueue(
     'Where is my order?',
     new PrivateChannel('chat.'.$user->id),
-);` },
+);`, out: { for: 'Events sent to the private channel, once a queue worker runs the job', text: String.raw`stream_start  {"provider": "openai", "model": "gpt-6.2-sol", ...}
+text_delta    {"delta": "Could you ", ...}
+text_delta    {"delta": "share your order number?", ...}
+stream_end    {"reason": "stop", ...}` } },
         { file: 'Listen with Laravel Echo', lang: 'js', note: 'The dot before the event name is required.', src: String.raw`Echo.private('chat.' + userId)
   .listen('.text_delta', (event) => (bubble.textContent += event.delta))
-  .listen('.stream_failed', () => (bubble.textContent = 'Sorry, please try again.'));` }
+  .listen('.stream_failed', () => (bubble.textContent = 'Sorry, please try again.'));`, out: { for: 'The chat bubble', text: String.raw`If it works:  Could you share your order number?
+If it fails:  Sorry, please try again.` } }
       ],
       tips: [
         'Add model text with <code>textContent</code>, not <code>innerHTML</code>, so it can\'t inject markup.',
@@ -549,8 +605,13 @@ use Illuminate\Broadcasting\PrivateChannel;
         });
 
     return back()->with('status', 'Thanks! We got your ticket.');
-}` },
-        { file: 'Terminal', lang: 'bash', note: 'Nothing happens until a worker is running.', src: String.raw`php artisan queue:work` }
+}`, out: { for: 'The same ticket, before and after the job runs', text: String.raw`Right away:           status: classifying   category: null      priority: null
+A few seconds later:  status: open          category: billing   priority: high
+If the job fails:     status: needs_review  category: null      priority: null` } },
+        { file: 'Terminal', lang: 'bash', note: 'Nothing happens until a worker is running.', src: String.raw`php artisan queue:work`, out: { text: String.raw`INFO  Processing jobs from the [default] queue.
+
+2026-12-28 10:15:02 App\Ai\Agents\TicketClassifier ... RUNNING
+2026-12-28 10:15:04 App\Ai\Agents\TicketClassifier ... 2s DONE` } }
       ],
       tips: [
         'Keep the callbacks small. Pass IDs into them, not whole models or <code>$this</code>, because they are serialized into the job.',
@@ -580,7 +641,7 @@ use Illuminate\Broadcasting\PrivateChannel;
         ['React to the reply', 'Chain <code>then()</code> to run code once the model has answered.']
       ],
       code: [
-        { file: 'Terminal', lang: 'bash', src: String.raw`php artisan make:agent-middleware LogSteps` },
+        { file: 'Terminal', lang: 'bash', src: String.raw`php artisan make:agent-middleware LogSteps`, out: { text: String.raw`INFO  Agent Middleware [app/Ai/Middleware/LogSteps.php] created successfully.` } },
         { file: 'app/Ai/Middleware/LogSteps.php', src: String.raw`<?php
 
 namespace App\Ai\Middleware;
@@ -606,7 +667,8 @@ class LogSteps
             ]);
         });
     }
-}` },
+}`, out: { for: 'Lines in storage/logs/laravel.log', text: String.raw`[2026-12-28 10:15:02] local.INFO: AI step {"step":1,"model":"gpt-6.2-sol","input_tokens":412,"output_tokens":28,"seconds":1.24}
+[2026-12-28 10:15:04] local.INFO: AI step {"step":2,"model":"gpt-6.2-sol","input_tokens":498,"output_tokens":61,"seconds":1.87}` } },
         { file: 'app/Ai/Agents/SupportAgent.php', note: 'Attach it, and stop runs that use too many tokens.', src: String.raw`<?php
 
 namespace App\Ai\Agents;
@@ -634,7 +696,9 @@ class SupportAgent implements Agent, HasMiddleware
             Stop::when(fn (PendingStep $step) => $step->usage->inputTokens >= 50_000),
         ];
     }
-}` }
+}`, out: { for: 'How Stop decides during a long run. It checks the tokens used so far, before each step.', text: String.raw`Before step 1:       0 tokens used  -> runs
+Before step 2:  31,200 tokens used  -> runs
+Before step 3:  64,900 tokens used  -> stops here` } }
       ],
       tips: [
         'Always return the result of <code>$next($step)</code>, a <code>StepResponse</code> or <code>StepResult::stop()</code>. Anything else throws an error.',
@@ -697,12 +761,17 @@ class SupportAgent implements Agent, HasTools
                 ->allow(['fedex.com', 'usps.com', 'ups.com']),
         ];
     }
-}` },
+}`, out: { for: 'Reply to "Is FedEx having delays today?"', text: String.raw`FedEx's website lists weather delays in parts of the Midwest today. This comes from the web, not from our own shipping policy.` } },
         { file: 'Read the sources', src: String.raw`$response = (new SupportAgent)->prompt('Is FedEx having delays today?');
 
 foreach ($response->meta->citations as $citation) {
     dump($citation);
-}` }
+}`, out: { text: String.raw`Laravel\Ai\Responses\Data\UrlCitation {
+  +title: "FedEx Service Alerts"
+  +url: "https://www.fedex.com/en-us/service-alerts.html"
+  +startIndex: 0
+  +endIndex: 71
+}` } }
       ],
       table: {
         head: ['Tool', 'Works with'],
@@ -780,7 +849,7 @@ class RefundsAgent implements Agent, CanActAsTool, HasTools
     {
         return [new LookupOrder($this->user)];
     }
-}` },
+}`, out: { for: 'What the specialist sends back to the front desk', text: String.raw`Yes. Order 1042 was delivered 12 days ago, which is inside the 30-day refund window.` } },
         { file: 'app/Ai/Agents/SupportAgent.php', note: 'The front desk.', src: String.raw`<?php
 
 namespace App\Ai\Agents;
@@ -805,7 +874,12 @@ class SupportAgent implements Agent, HasTools
     {
         return [new RefundsAgent($this->user)];
     }
-}` }
+}`, out: { for: 'What happens when the customer asks "Can I get a refund for order 1042? It came broken."', text: String.raw`1. SupportAgent calls refunds_specialist:
+   {"task": "Can order 1042 be refunded? The customer says it arrived broken."}
+2. RefundsAgent looks up the order and answers:
+   Yes. Order 1042 was delivered 12 days ago, which is inside the 30-day refund window.
+3. SupportAgent replies to the customer:
+   Good news! Order 1042 can be refunded, because it arrived less than 30 days ago.` } }
       ],
       tips: [
         'Since the specialist can\'t see the chat, its description should say what information to include.',
@@ -882,7 +956,8 @@ class RefundOrder implements Approvable, Tool
             'amount' => $schema->number()->min(1)->required(),
         ];
     }
-}` },
+}`, out: { for: 'What the tool does with each amount', text: String.raw`Refund 8 on order 1042:   Refunded 8 on order 1042.
+Refund 45 on order 1042:  Paused. "This refund is over 10."` } },
         { file: 'Pause', note: 'The agent must remember conversations for this to work.', src: String.raw`$response = (new SupportAgent)
     ->forUser($user)
     ->prompt('Please refund 45 on order 1042.');
@@ -892,7 +967,10 @@ if ($response->hasPendingApprovals()) {
         // Show these to the person who decides.
         dump($approval->id, $approval->tool, $approval->arguments, $approval->reason);
     }
-}` },
+}`, out: { for: 'The values shown by dump()', text: String.raw`id:         "call_abc"
+tool:       "RefundOrder"
+arguments:  ["order_id" => 1042, "amount" => 45]
+reason:     "This refund is over 10."` } },
         { file: 'Resume', src: String.raw`use App\Ai\Agents\SupportAgent;
 use Laravel\Ai\Approvals\Decision;
 use Laravel\Ai\Approvals\Decisions;
@@ -904,7 +982,9 @@ $response = (new SupportAgent)
         'call_abc' => Decision::approve(),
         'call_def' => Decision::reject('Past the 30-day window.'),
         'call_ghi' => Decision::edit(['order_id' => 1042, 'amount' => 20]),
-    ]));` }
+    ]));`, out: { for: 'What the model is told about each call', text: String.raw`call_abc  approved  Refunded 45 on order 1042.
+call_def  rejected  Past the 30-day window.
+call_ghi  edited    Refunded 20 on order 1042.` } }
       ],
       tips: [
         'The agent needs history to resume. Use <code>RemembersConversations</code>, or pass the messages with <code>withMessages()</code>.',
@@ -942,7 +1022,9 @@ $response = (new SupportAgent)
       code: [
         { file: 'Terminal', lang: 'bash', src: String.raw`composer require laravel/mcp
 php artisan make:mcp-server SupportServer
-php artisan make:mcp-tool TriageTicketTool` },
+php artisan make:mcp-tool TriageTicketTool`, out: { for: 'The two make commands print', text: String.raw`INFO  Server [app/Mcp/Servers/SupportServer.php] created successfully.
+
+INFO  Tool [app/Mcp/Tools/TriageTicketTool.php] created successfully.` } },
         { file: 'Use someone else\'s tools', note: 'Inside your agent class.', src: String.raw`<?php
 
 namespace App\Ai\Agents;
@@ -969,7 +1051,9 @@ class DevAgent implements Agent, HasTools
                 ->tools(),
         ];
     }
-}` },
+}`, out: { for: 'If that server offers a tool called search_projects (a made-up example)', text: String.raw`You:    When is the Atlas project due?
+Agent calls search_projects {"query": "Atlas"}
+Agent:  Atlas is due on January 15.` } },
         { file: 'app/Mcp/Tools/TriageTicketTool.php', note: 'Offer your own feature to other AI apps.', src: String.raw`<?php
 
 namespace App\Mcp\Tools;
@@ -1001,12 +1085,15 @@ class TriageTicketTool extends Tool
                 ->required(),
         ];
     }
-}` },
+}`, out: { for: 'For the message "I was charged twice!"', text: String.raw`billing / high` } },
         { file: 'routes/ai.php', note: 'Add TriageTicketTool to the server\'s $tools array, then register the server.', src: String.raw`use App\Mcp\Servers\SupportServer;
 use Laravel\Mcp\Facades\Mcp;
 
 Mcp::web('/mcp/support', SupportServer::class)
-    ->middleware(['auth:sanctum', 'throttle:mcp']);` }
+    ->middleware(['auth:sanctum', 'throttle:mcp']);`, out: { for: 'What another AI app gets when it calls the tool', text: String.raw`{
+  "content": [{ "type": "text", "text": "billing / high" }],
+  "isError": false
+}` } }
       ],
       tips: [
         'Only connect to servers you trust. Their tool descriptions and results go straight into your agent\'s context.',
@@ -1069,7 +1156,7 @@ class PolicyAgent implements Agent
         // Long text that rarely changes is ideal for caching.
         return file_get_contents(resource_path('ai/policy-handbook.md'));
     }
-}` },
+}`, out: { for: 'Reply to "Can I return a gift?"', text: String.raw`Yes. Gifts can be returned within 30 days with the gift receipt.` } },
         { file: 'Let Laravel pick the model', src: String.raw`use Laravel\Ai\Attributes\UseCheapestModel;
 use Laravel\Ai\Contracts\Agent;
 use Laravel\Ai\Promptable;
@@ -1083,11 +1170,13 @@ class TagSuggester implements Agent
     {
         return 'Suggest three short tags for the text.';
     }
-}` },
+}`, out: { for: 'For the text "A handmade blue ceramic mug, safe for the dishwasher."', text: String.raw`ceramic, handmade, kitchen` } },
         { file: 'Check that caching works', src: String.raw`$response = (new PolicyAgent)->prompt('Can I return a gift?');
 
 $response->usage->cacheWriteInputTokens; // high on the first call
-$response->usage->cacheReadInputTokens;  // high on the next calls` }
+$response->usage->cacheReadInputTokens;  // high on the next calls`, out: { for: 'The same prompt sent twice', text: String.raw`             cacheWriteInputTokens   cacheReadInputTokens
+First call   3850                    0
+Second call  0                       3850` } }
       ],
       table: {
         head: ['Attribute', 'What it controls'],

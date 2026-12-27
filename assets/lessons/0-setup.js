@@ -21,7 +21,9 @@ const SETUP = {
 cd support-desk
 composer require laravel/ai
 php artisan vendor:publish --provider="Laravel\Ai\AiServiceProvider"
-php artisan migrate` },
+php artisan migrate`, out: { for: 'The last command ends like this', text: String.raw`INFO  Running migrations.
+
+2026_01_11_000001_create_agent_conversations_table ... 12.40ms DONE` } },
     { file: '.env', lang: 'bash', note: 'Add the key for each provider you plan to use.', src: String.raw`OPENAI_API_KEY=
 ANTHROPIC_API_KEY=
 GEMINI_API_KEY=` },
@@ -31,10 +33,14 @@ GEMINI_API_KEY=` },
 'default_for_transcription' => 'openai',
 'default_for_embeddings' => 'openai',
 'default_for_reranking' => 'cohere',
-'default_for_classification' => 'typesafe',`, skip: true },
+'default_for_classification' => 'typesafe',`, out: { for: 'Check it in php artisan tinker', text: String.raw`> config('ai.default')
+= "openai"
+
+> config('ai.default_for_images')
+= "gemini"` }, skip: true },
     { file: 'php artisan tinker', note: 'Your first reply.', src: String.raw`use function Laravel\Ai\agent;
 
-echo agent(instructions: 'You are a cheerful assistant.')->prompt('Say hello in Tagalog.');` }
+echo agent(instructions: 'You are a cheerful assistant.')->prompt('Say hello in Tagalog.');`, out: { text: String.raw`Kumusta! Magandang araw sa iyo!` } }
   ],
   tips: [
     'Samples that show only a method leave out the <code>use</code> lines above the class. Your editor can add them for you.',

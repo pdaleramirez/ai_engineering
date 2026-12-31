@@ -300,7 +300,130 @@ foreach ($result['issues'] as $issue) {
 4: Order total is wrong
 1: Logo looks blurry` } }
       ],
+      ways: {
+        title: 'How do you know what shape comes back?',
+        intro: 'You decide the shape yourself in <code>schema()</code>, and the model fills it in. So read the agent\'s <code>schema()</code> before you write the code that uses <code>$result</code>.',
+        items: [
+          { name: 'First, does the agent have a schema?', text: `<p><code>$result</code> and <code>$response</code> are only variable names. What matters is the agent that made them.</p>
+<ul><li><strong>No <code>schema()</code></strong>, like <code>SupportAgent</code> in lesson 1: you get plain text. Read <code>$response->text</code>.</li>
+<li><strong>Has <code>schema()</code></strong>, like <code>TicketClassifier</code>: you get named fields. Read <code>$result['category']</code>.</li></ul>`, code: [] },
+          { name: 'Then match each field to your code', text: `<p><code>array()</code> means you loop. Anything else you read directly.</p>
+<div class="scroll"><table><thead><tr><th>In schema()</th><th>What you get</th><th>How you read it</th></tr></thead><tbody>
+<tr><td><code>string()</code>, <code>integer()</code> or <code>boolean()</code></td><td>One value</td><td><code>$result['category']</code></td></tr>
+<tr><td><code>array()</code> of <code>string()</code></td><td>A simple list</td><td>Loop over <code>$result['tags']</code></td></tr>
+<tr><td><code>object()</code></td><td>One group of fields</td><td><code>$result['customer']['name']</code></td></tr>
+<tr><td><code>array()</code> of <code>object()</code></td><td>A list of groups, also called a multidimensional array</td><td>Loop over <code>$result['issues']</code>, then read <code>$issue['title']</code></td></tr>
+</tbody></table></div>
+<p>This agent uses all four shapes, so you can compare them side by side.</p>`,
+            code: [
+              { file: 'app/Ai/Agents/TicketReader.php', src: String.raw`<?php
+
+namespace App\Ai\Agents;
+
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Ai\Contracts\Agent;
+use Laravel\Ai\Contracts\HasStructuredOutput;
+use Laravel\Ai\Promptable;
+
+class TicketReader implements Agent, HasStructuredOutput
+{
+    use Promptable;
+
+    public function instructions(): string
+    {
+        return 'Pull the details out of the support ticket. Severity 1 is minor, 5 is urgent.';
+    }
+
+    public function schema(JsonSchema $schema): array
+    {
+        return [
+            // One value
+            'category' => $schema->string()
+                ->enum(['billing', 'shipping', 'product', 'account'])
+                ->required(),
+
+            // A simple list
+            'tags' => $schema->array()->items($schema->string())->required(),
+
+            // One group of fields
+            'customer' => $schema->object(fn ($schema) => [
+                'name' => $schema->string()->required(),
+                'city' => $schema->string()->required(),
+            ])->required(),
+
+            // A list of groups
+            'issues' => $schema->array()
+                ->items($schema->object(fn ($schema) => [
+                    'title' => $schema->string()->required(),
+                    'severity' => $schema->integer()->min(1)->max(5)->required(),
+                ]))
+                ->required(),
+        ];
+    }
+}`, in: { for: 'A customer\'s ticket', text: String.raw`Hi, I'm Ana from Cebu. I was charged twice and the app keeps crashing.` }, out: { for: '$result->toArray()', text: String.raw`[
+  'category' => 'billing',
+  'tags'     => ['double charge', 'app crash'],
+  'customer' => ['name' => 'Ana', 'city' => 'Cebu'],
+  'issues'   => [
+    ['title' => 'Charged twice', 'severity' => 5],
+    ['title' => 'App keeps crashing', 'severity' => 4],
+  ],
+]` } },
+              { file: 'Read each shape', src: String.raw`use App\Ai\Agents\TicketReader;
+
+$message = "Hi, I'm Ana from Cebu. "
+    .'I was charged twice and the app keeps crashing.';
+
+$result = (new TicketReader)->prompt($message);
+
+// One value: read it directly.
+echo "Category: {$result['category']}\n";
+
+// A simple list: loop, and each item is one value.
+foreach ($result['tags'] as $tag) {
+    echo "Tag: {$tag}\n";
+}
+
+// One group: name the group, then the field.
+echo "Customer: {$result['customer']['name']}\n";
+
+// A list of groups: loop, then name the field.
+foreach ($result['issues'] as $issue) {
+    echo "Issue: {$issue['title']} ({$issue['severity']})\n";
+}`, in: { for: 'The value of $message', text: String.raw`Hi, I'm Ana from Cebu. I was charged twice and the app keeps crashing.` }, out: { text: String.raw`Category: billing
+Tag: double charge
+Tag: app crash
+Customer: Ana
+Issue: Charged twice (5)
+Issue: App keeps crashing (4)` } }
+            ] },
+          { name: 'Still not sure? Print it', text: `<p>While you're building, <code>dd()</code> shows you exactly what came back, then stops the page. Remove it when you're done.</p>`,
+            code: [{ file: 'Look inside the result', src: String.raw`dd($result->toArray());`, about: 'For an agent without a schema, use dd($response->text) instead.', in: { for: 'The $result from TicketReader above', text: String.raw`Hi, I'm Ana from Cebu. I was charged twice and the app keeps crashing.` }, out: { for: 'array:2 means a list or group with 2 items', text: String.raw`array:4 [
+  "category" => "billing"
+  "tags" => array:2 [
+    0 => "double charge"
+    1 => "app crash"
+  ]
+  "customer" => array:2 [
+    "name" => "Ana"
+    "city" => "Cebu"
+  ]
+  "issues" => array:2 [
+    0 => array:2 [
+      "title" => "Charged twice"
+      "severity" => 5
+    ]
+    1 => array:2 [
+      "title" => "App keeps crashing"
+      "severity" => 4
+    ]
+  ]
+]` } }] }
+        ]
+      },
       tips: [
+        'Loop over a list inside the result, such as <code>$result[\'issues\']</code>. Don\'t loop over <code>$result</code> itself, because it\'s an object that only reads like an array.',
+        'An empty list is safe, because the loop just doesn\'t run. For a field without <code>required()</code>, add a fallback: <code>$result[\'tags\'] ?? []</code>.',
         'Prefer <code>enum()</code> over a free string. "billing" stays "billing" and never becomes "Billing issue".',
         'The right shape doesn\'t mean the right answer. The model can still pick the wrong category.',
         'Only need a yes/no or a pick-one? The Classification lesson is a lighter tool for that.'

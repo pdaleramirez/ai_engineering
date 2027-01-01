@@ -56,6 +56,7 @@
   };
   const example = (kind, x) => x ? `<div class="out"><p><b>Example ${kind}</b>${x.for ? esc(x.for) : ''}</p><pre tabindex="0"><code>${esc(x.text)}</code></pre></div>` : '';
   const codeBlock = (c) => `<div class="file"><header><div><b>${esc(c.file)}</b>${c.note ? `<p>${esc(c.note)}</p>` : ''}</div><button class="copy">Copy</button></header><pre tabindex="0"><code>${colour(c.src, c.lang)}</code></pre>${c.about ? `<div class="out"><p class="about"><b>Details</b>${esc(c.about)}</p></div>` : ''}${example('input', c.in)}${example('output', c.out)}</div>`;
+  const section = (x) => `<h3>${x.name}</h3><div class="prose">${x.text}</div>${x.code.map(codeBlock).join('')}`;
 
   /* ---------- Video player ---------- */
   const link = (yt, at) => `https://www.youtube.com/watch?v=${yt}${at ? `&t=${at}s` : ''}`;
@@ -158,9 +159,11 @@
     add('what', 'What it is', `<div class="prose">${l.what}</div>${l.videos.length ? '' : '<p class="meta">Your guide lists no video for this feature, so this lesson is reading only.</p>'}`);
     add('how', 'How it works', `<ol class="steps">${l.how.map(([a, b]) => `<li><b>${a}</b>${b}</li>`).join('')}</ol>`);
     add('code', 'Sample code', `<p>Under each sample you'll find an example of what goes in and what comes back. AI replies, IDs and token counts will differ when you run it.</p>` + l.code.map(codeBlock).join(''));
-    if (l.ways) add('ways', l.ways.title, `<p>${l.ways.intro}</p>${l.ways.items.map((w) => `<h3>${w.name}</h3><div class="prose">${w.text}</div>${w.code.map(codeBlock).join('')}`).join('')}`);
+    if (l.ways) add('ways', l.ways.title, `<p>${l.ways.intro}</p>${l.ways.items.map(section).join('')}`);
     if (l.table) add('compare', l.table.title || 'At a glance', `<div class="scroll"><table><thead><tr>${l.table.head.map((h) => `<th>${h}</th>`).join('')}</tr></thead><tbody>${l.table.rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
-    add('tips', 'Good to know', `<ul class="tips">${l.tips.map((t) => `<li>${t}</li>`).join('')}</ul>${l.videos.length ? '' : (reads ? `<ul class="also">${reads}</ul>` : '')}`);
+    // A tip is one line of text, or a longer one shaped like the items in l.ways.
+    const tips = l.tips.some((t) => t.name) ? l.tips.map(section).join('') : `<ul class="tips">${l.tips.map((t) => `<li>${t}</li>`).join('')}</ul>`;
+    add('tips', 'Good to know', `${tips}${l.videos.length ? '' : (reads ? `<ul class="also">${reads}</ul>` : '')}`);
     add('quiz', 'Check yourself', l.quiz.map((q, n) => `<fieldset data-q="${n}"><legend>${esc(q.q)}</legend>${q.a.map((a, k) => `<button class="opt" data-a="${k}">${esc(a)}</button>`).join('')}<p class="why" aria-live="polite"></p></fieldset>`).join(''));
     add('try', 'Try it', `<div class="task"><p>${l.task}</p></div>`);
 
@@ -240,7 +243,7 @@
       e('', l.title, null, 100), e('', l.tag, null, 60), e('What it is', plain(l.what), 's-what', 30),
       ...l.how.map(([a, b]) => e('How it works', `${a}. ${plain(b)}`, 's-how', 20)),
       ...(l.ways ? l.ways.items.flatMap((w) => [e(l.ways.title, `${w.name}. ${plain(w.text)}`, 's-ways', 25), ...w.code.map((c) => e(c.file, c.src.replace(/\s+/g, ' '), 's-ways', 15))]) : []),
-      ...l.tips.map((t) => e('Good to know', plain(t), 's-tips', 20)),
+      ...l.tips.flatMap((t) => t.name ? [e('Good to know', `${t.name}. ${plain(t.text)}`, 's-tips', 20), ...t.code.map((c) => e(c.file, c.src.replace(/\s+/g, ' '), 's-tips', 15))] : e('Good to know', plain(t), 's-tips', 20)),
       ...l.code.map((c) => e(c.file, c.src.replace(/\s+/g, ' '), 's-code', 15)),
       ...l.code.filter((c) => c.about || c.in).map((c) => e(`Input, ${c.file}`, `${c.about || ''} ${c.in ? c.in.text : ''}`.replace(/\s+/g, ' ').trim(), 's-code', 10)),
       ...l.code.filter((c) => c.out).map((c) => e(`Output, ${c.file}`, c.out.text.replace(/\s+/g, ' '), 's-code', 10)),

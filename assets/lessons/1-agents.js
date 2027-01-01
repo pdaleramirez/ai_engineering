@@ -529,10 +529,138 @@ class SupportAgent implements Agent, HasTools
 3. The model replies:          Order 1042 shipped on December 26, so it's on its way to you.` } }
       ],
       tips: [
-        'The description is what the model reads when choosing. "Get order data" is vague; say what it returns and when to use it.',
-        'Never trust the arguments. Scope the query to the signed-in user, or a customer could read someone else\'s order.',
-        'Set <code>MaxSteps</code>, so one odd question can\'t trigger a long chain of paid calls.',
-        'If <code>handle()</code> throws, the run continues and the model is told what failed.'
+        { name: 'Say what the tool returns and when to use it', text: `<p>The model never sees the code inside <code>handle()</code>. It picks a tool from its name, description and schema alone. If the description is vague, it may skip the tool and guess, or call the wrong one.</p>
+<div class="scroll"><table><thead><tr><th>Description</th><th>What the model can tell from it</th></tr></thead><tbody>
+<tr><td>"Get order data."</td><td>Almost nothing. Which data? For one order or all of them?</td></tr>
+<tr><td>"Get the status, total and ship date of one order. Use it when the customer gives an order number."</td><td>What comes back, and when to call it.</td></tr>
+</tbody></table></div>
+<p>You can describe each argument too. That helps the model fill it in correctly.</p>`,
+          code: [
+            { file: 'app/Ai/Tools/LookupOrder.php', note: 'Only the two methods that change.', src: String.raw`public function description(): Stringable|string
+{
+    return 'Get the status, total and ship date of one order. '
+        .'Use it when the customer gives an order number.';
+}
+
+public function schema(JsonSchema $schema): array
+{
+    return [
+        'order_id' => $schema->integer()
+            ->min(1)
+            ->description('The order number, digits only. For "#1042" send 1042.')
+            ->required(),
+    ];
+}`, in: { for: 'What three customers type', text: String.raw`Where is my order #1042?
+Has 1042 shipped yet?
+Do you sell gift cards?` }, out: { for: 'What the model is likely to do', text: String.raw`Where is my order #1042?   calls LookupOrder {"order_id": 1042}
+Has 1042 shipped yet?      calls LookupOrder {"order_id": 1042}
+Do you sell gift cards?    no tool call, because no order number was given` } }
+          ] },
+        { name: 'Never trust the arguments', text: `<p>The model fills in <code>order_id</code> from whatever the customer typed. A customer can type someone else's order number, so treat the arguments like form input from a stranger.</p>
+<p>Say Ana is signed in and order 1043 belongs to Ben. Ana asks, "Where is order 1043?" Only the query inside your tool protects Ben.</p>`,
+          code: [
+            { file: 'Unsafe: searches every order', src: String.raw`$order = Order::find($request['order_id']);`, in: { for: 'Ana asks about Ben\'s order', text: String.raw`{"order_id": 1043}` }, out: { for: 'Ana sees Ben\'s order', text: String.raw`{"id":1043,"status":"pending","total":"310.00","shipped_at":null}` } },
+            { file: 'Safe: searches only her orders', src: String.raw`$order = $this->user->orders()->find($request['order_id']);
+
+if (! $order) {
+    return 'No order with that number was found for this customer.';
+}`, about: '$this->user is the signed-in user you passed to the tool. Never make user_id an argument, because then the model, and so the customer, could choose whose orders to read.', in: { for: 'The same request', text: String.raw`{"order_id": 1043}` }, out: { text: String.raw`No order with that number was found for this customer.` } }
+          ] },
+        { name: 'Validate, so the model can fix its own mistakes', text: `<p>The schema asks for the right shape, but a model can still send a bad value. Call <code>$request->validate()</code> with normal Laravel rules. If a rule fails, the SDK sends the error message to the model, which can correct the value and call the tool again.</p>`,
+          code: [
+            { file: 'app/Ai/Tools/LookupOrder.php', note: 'The start of handle().', src: String.raw`public function handle(Request $request): Stringable|string
+{
+    $data = $request->validate([
+        'order_id' => 'required|integer|min:1',
+    ]);
+
+    $order = $this->user->orders()->find($data['order_id']);
+
+    // ...the rest stays the same
+}`, in: { for: 'A bad value from the model', text: String.raw`{"order_id": 0}` }, out: { for: 'What the model gets back', text: String.raw`The order id field must be at least 1.` } }
+          ] },
+        { name: 'Set MaxSteps, and know what happens at the limit', text: `<p>Each reply from the model is one step, and you pay for every step. <code>MaxSteps</code> stops one odd question from setting off a long chain of calls.</p>
+<ul><li><strong>Leave room for the answer.</strong> One tool call plus the reply is two steps. Two calls that depend on each other need three.</li>
+<li><strong>One step can hold several calls.</strong> For "Where are 1042 and 1050?" the model may ask for both at once.</li>
+<li><strong>If you don't set it,</strong> the SDK currently allows about 1.5 steps per tool, up to 25. With one tool that's only two steps.</li></ul>
+<p>On the last step the SDK no longer runs tools. If the model asks for one there, the run ends and <code>$response->text</code> may be empty. Check for that before you show the answer.</p>`,
+          code: [
+            { file: 'routes/web.php', src: String.raw`use App\Ai\Agents\SupportAgent;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+use Laravel\Ai\Responses\Data\FinishReason;
+
+Route::post('/support', function (Request $request) {
+    $data = $request->validate(['message' => 'required|string|max:2000']);
+
+    $response = (new SupportAgent($request->user()))->prompt($data['message']);
+
+    // The last reply was still asking for a tool, so there is no final answer.
+    if ($response->steps->last()->finishReason === FinishReason::ToolCalls) {
+        return 'That took too long to look up. Please ask about one order at a time.';
+    }
+
+    return $response->text;
+})->middleware('auth');`, in: { for: 'The agent has #[MaxSteps(2)], and the customer sends', text: String.raw`Check order 1042. If it has shipped, check 1050 too.` }, out: { for: 'Step by step, with a limit of 2 and then 3', text: String.raw`MaxSteps(2)
+  Step 1: asks for order 1042, and the tool runs
+  Step 2: asks for order 1050, but this is the last step, so the tool doesn't run
+  Customer sees: That took too long to look up. Please ask about one order at a time.
+
+MaxSteps(3)
+  Step 1: asks for order 1042, and the tool runs
+  Step 2: asks for order 1050, and the tool runs
+  Step 3: Order 1042 has shipped. Order 1050 is still being packed.` } }
+          ] },
+        { name: 'If handle() throws, the model reads the error', text: `<p>An exception in a tool doesn't crash the run. Laravel reports it as usual, and the model receives "The tool call failed:" followed by the exception message. It can then apologise or try something else.</p>
+<p>That message can hold private details, such as an internal address or a piece of SQL, and the model might repeat them to the customer. For failures you expect, catch the exception and return a sentence you'd be happy for the customer to see.</p>`,
+          code: [
+            { file: 'Without a catch', src: String.raw`public function handle(Request $request): Stringable|string
+{
+    return Http::timeout(5)
+        ->get('http://shipping.internal/track/'.$request->integer('order_id'))
+        ->throw()
+        ->body();
+}`, in: { for: 'The shipping service is down', text: String.raw`{"order_id": 1042}` }, out: { for: 'What the model gets back, internal address included', text: String.raw`The tool call failed: cURL error 28: Operation timed out after 5001 milliseconds with 0 bytes received for http://shipping.internal/track/1042` } },
+            { file: 'With a catch', src: String.raw`use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
+
+public function handle(Request $request): Stringable|string
+{
+    try {
+        return Http::timeout(5)
+            ->get('http://shipping.internal/track/'.$request->integer('order_id'))
+            ->throw()
+            ->body();
+    } catch (ConnectionException|RequestException $e) {
+        report($e); // You still get the full error in your logs.
+
+        return 'Tracking is unavailable right now. Ask the customer to try again in an hour.';
+    }
+}`, about: 'ConnectionException means the service could not be reached. RequestException means it answered with an error, such as a 500.', in: { for: 'The same failure', text: String.raw`{"order_id": 1042}` }, out: { for: 'What the model gets, then what the customer might read', text: String.raw`To the model:
+Tracking is unavailable right now. Ask the customer to try again in an hour.
+
+To the customer:
+Sorry, I can't check tracking at the moment. Please try again in about an hour.` } }
+          ] },
+        { name: 'Check which tools really ran', text: `<p>An answer can sound right even when the model never looked anything up. While you're building, print <code>$response->toolResults</code>. It lists every tool call with its arguments and what came back. An empty list means the model answered without your tools.</p>`,
+          code: [
+            { file: 'routes/console.php', src: String.raw`use App\Ai\Agents\SupportAgent;
+use App\Models\User;
+use Illuminate\Support\Facades\Artisan;
+
+Artisan::command('support:test {message}', function (string $message) {
+    $response = (new SupportAgent(User::first()))->prompt($message);
+
+    foreach ($response->toolResults as $call) {
+        $this->line($call->name.' '.json_encode($call->arguments));
+        $this->line(($call->failed ? 'Failed: ' : 'Returned: ').$call->text());
+    }
+
+    $this->info($response->text);
+});`, in: { for: 'Run it in the terminal', text: String.raw`php artisan support:test "Where is order 1042?"` }, out: { text: String.raw`LookupOrder {"order_id":1042}
+Returned: {"id":1042,"status":"shipped","total":"45.00","shipped_at":"2026-12-26T02:15:00.000000Z"}
+Order 1042 shipped on December 26, so it's on its way to you.` } }
+          ] }
       ],
       quiz: [
         { q: 'Who actually runs the code in handle()?', a: ['The AI provider', 'Your Laravel app', 'The model'], c: 1, why: 'The model only asks. Your app runs the method, so your permissions and database rules still apply.' },

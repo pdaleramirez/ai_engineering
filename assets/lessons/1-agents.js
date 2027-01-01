@@ -634,7 +634,13 @@ if (! $order) {
     return 'No order with that number was found for this customer.';
 }`, about: '$this->user is the signed-in user you passed to the tool. Never make user_id an argument, because then the model, and so the customer, could choose whose orders to read.', in: { for: 'The same request', text: String.raw`{"order_id": 1043}` }, out: { text: String.raw`No order with that number was found for this customer.` } }
           ] },
-        { name: 'Validate, so the model can fix its own mistakes', text: `<p>The schema asks for the right shape, but a model can still send a bad value. Call <code>$request->validate()</code> with normal Laravel rules. If a rule fails, the SDK sends the error message to the model, which can correct the value and call the tool again.</p>`,
+        { name: 'Validate, so the model can fix its own mistakes', text: `<p>The schema asks for the right shape, but a model can still send a bad value. Call <code>$request->validate()</code> with normal Laravel rules. If a rule fails, the model gets the error message, so it can correct the value and call the tool again.</p>
+<p><strong>Where does the message come from?</strong> You don't write it, and neither does the model. Laravel has a ready-made sentence for every rule, the same ones you see when a form is filled in wrong. For <code>{"order_id": 0}</code> it works like this:</p>
+<ol><li>Laravel checks the rules from left to right. <code>required</code> passes, because there is a value. <code>integer</code> passes, because 0 is a whole number.</li>
+<li><code>min:1</code> fails, because 0 is less than 1.</li>
+<li>Laravel takes its sentence for <code>min</code>: "The <code>:attribute</code> field must be at least <code>:min</code>."</li>
+<li>It fills in the blanks. <code>:attribute</code> becomes "order id", from the field name <code>order_id</code>. <code>:min</code> becomes 1, from <code>min:1</code>.</li>
+<li><code>validate()</code> stops <code>handle()</code> right there, so the database is never searched. The SDK catches the error and sends the sentence to the model as the tool's result.</li></ol>`,
           code: [
             { file: 'app/Ai/Tools/LookupOrder.php', note: 'The start of handle().', src: String.raw`public function handle(Request $request): Stringable|string
 {
@@ -642,10 +648,26 @@ if (! $order) {
         'order_id' => 'required|integer|min:1',
     ]);
 
+    // Runs only if every rule passed.
     $order = $this->user->orders()->find($data['order_id']);
 
     // ...the rest stays the same
-}`, in: { for: 'A bad value from the model', text: String.raw`{"order_id": 0}` }, out: { for: 'What the model gets back', text: String.raw`The order id field must be at least 1.` } }
+}`, in: { for: 'Four values the model might send', text: String.raw`1. {}
+2. {"order_id": "abc"}
+3. {"order_id": 0}
+4. {"order_id": 1042}` }, out: { for: 'The rule that fails, and the message Laravel makes from it', text: String.raw`1. required fails  ->  The order id field is required.
+2. integer fails   ->  The order id field must be an integer.
+3. min:1 fails     ->  The order id field must be at least 1.
+4. all pass        ->  no message, and the order is looked up` } },
+            { file: 'What the model does with the message', note: 'You don\'t write any code for this part.', src: String.raw`(new SupportAgent($user))->prompt('Where is my order #1042?');`, about: 'This takes three steps, so the agent needs MaxSteps of 3 or more. The next tip explains that.', in: { text: String.raw`Where is my order #1042?` }, out: { for: 'If the model gets the number wrong at first', text: String.raw`1. The model calls:     LookupOrder {"order_id": 0}
+   Your tool answers:   The order id field must be at least 1.
+2. The model retries:   LookupOrder {"order_id": 1042}
+   Your tool answers:   {"id":1042,"status":"shipped", ...}
+3. The model replies:   Order 1042 shipped on December 26.` } },
+            { file: 'Write your own message', note: 'Optional. Use it to tell the model what to do next.', src: String.raw`$data = $request->validate(
+    ['order_id' => 'required|integer|min:1'],
+    ['order_id.min' => 'Order numbers start at 1. Ask the customer for the number on their receipt.'],
+);`, about: 'The second list replaces Laravel\'s sentence. order_id.min means "the min rule on the order_id field".', in: { for: 'A bad value from the model', text: String.raw`{"order_id": 0}` }, out: { for: 'What the model gets back', text: String.raw`Order numbers start at 1. Ask the customer for the number on their receipt.` } }
           ] },
         { name: 'Set MaxSteps, and know what happens at the limit', text: `<p>Each reply from the model is one step, and you pay for every step. <code>MaxSteps</code> stops one odd question from setting off a long chain of calls.</p>
 <ul><li><strong>Leave room for the answer.</strong> One tool call plus the reply is two steps. Two calls that depend on each other need three.</li>

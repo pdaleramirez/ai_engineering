@@ -680,12 +680,44 @@ From your return lines, because every rule passed:
 );`, about: 'The second list replaces Laravel\'s sentence. order_id.min means "the min rule on the order_id field".', in: { for: 'A bad value from the model', text: String.raw`{"order_id": 0}` }, out: { for: 'What the model gets back', text: String.raw`Order numbers start at 1. Ask the customer for the number on their receipt.` } }
           ] },
         { name: 'Set MaxSteps, and know what happens at the limit', text: `<p>Each reply from the model is one step, and you pay for every step. <code>MaxSteps</code> stops one odd question from setting off a long chain of calls.</p>
+<p>You set it with one line above the agent's class: <code>#[MaxSteps(3)]</code>. PHP calls this an attribute, which is a setting attached to a class.</p>
 <ul><li><strong>Leave room for the answer.</strong> One tool call plus the reply is two steps. Two calls that depend on each other need three.</li>
 <li><strong>One step can hold several calls.</strong> For "Where are 1042 and 1050?" the model may ask for both at once.</li>
 <li><strong>If you don't set it,</strong> the SDK currently allows about 1.5 steps per tool, up to 25. With one tool that's only two steps.</li></ul>
 <p>On the last step the SDK no longer runs tools. If the model asks for one there, the run ends and <code>$response->text</code> may be empty. Check for that before you show the answer.</p>`,
           code: [
-            { file: 'routes/web.php', src: String.raw`use App\Ai\Agents\SupportAgent;
+            { file: 'app/Ai/Agents/SupportAgent.php', note: 'Write it on the line above the class.', src: String.raw`<?php
+
+namespace App\Ai\Agents;
+
+use App\Ai\Tools\LookupOrder;
+use App\Models\User;
+use Laravel\Ai\Attributes\MaxSteps; // 1. Import it
+use Laravel\Ai\Contracts\Agent;
+use Laravel\Ai\Contracts\HasTools;
+use Laravel\Ai\Promptable;
+
+#[MaxSteps(3)] // 2. Set the limit
+class SupportAgent implements Agent, HasTools
+{
+    use Promptable;
+
+    public function __construct(private User $user) {}
+
+    public function instructions(): string
+    {
+        return 'You are a support rep. Look up the order before answering any order question.';
+    }
+
+    public function tools(): iterable
+    {
+        return [new LookupOrder($this->user)];
+    }
+}`, about: 'The number in brackets is the limit. It applies every time you prompt this agent. Don\'t forget the use line: without it PHP shows no error, and the limit is ignored.', in: { text: String.raw`Check order 1042. If it has shipped, check 1050 too.` }, out: { for: 'How many steps the agent may take', text: String.raw`#[MaxSteps(3)]            3
+#[MaxSteps(10)]           10
+No attribute, one tool    2
+Attribute, no use line    2   (ignored, so the default applies)` } },
+            { file: 'routes/web.php', note: 'Handle a run that hits the limit.', src: String.raw`use App\Ai\Agents\SupportAgent;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Laravel\Ai\Responses\Data\FinishReason;

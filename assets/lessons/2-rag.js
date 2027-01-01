@@ -100,11 +100,59 @@ Shipping: Orders ship in two working days.` }, out: { for: 'The articles table',
 Agent: Sorry your package arrived broken! You can return it within 30 days.` } }
       ],
       tips: [
-        'Use the same embedding model for articles and questions. Numbers from different models can\'t be compared.',
-        'The column\'s <code>dimensions</code> must match the model\'s output.',
-        'Split long documents into chunks of a few paragraphs. One vector for a 50-page file is too blurry to be useful.',
-        'Re-embed an article whenever its text changes.',
-        'Turn on embedding caching in <code>config/ai.php</code> so you don\'t pay twice for the same text.'
+{ name: 'Use one embedding model for everything', text: String.raw`<p>Each model has its own way of turning meaning into numbers. Comparing numbers from two models is like comparing a distance in miles with a price in pesos: you get a result, but it means nothing. Set the model once in config, and both your articles and your searches use it.</p>`, code: [
+  { file: 'config/ai.php', skip: true, note: 'Inside providers, under openai.', src: String.raw`'openai' => [
+    'driver' => 'openai',
+    'key' => env('OPENAI_API_KEY'),
+    'models' => [
+        'embeddings' => ['default' => 'text-embedding-3-small'],
+    ],
+],`, about: 'If you change this later, embed every article again.', in: { for: 'A search after changing the model but not the articles', text: String.raw`my package arrived broken` }, out: { for: 'The titles found', text: String.raw`Same model:       ["Returns"]
+Different model:  ["Gift cards"], or nothing at all` } }] },
+{ name: 'Match the dimensions', text: String.raw`<p>Dimensions is how many numbers each embedding has. The column has a fixed size, so a list of another length can't be saved. Use the same number in the migration and when you embed.</p>`, code: [
+  { file: 'The two places that must agree', src: String.raw`// In the migration
+$table->vector('embedding', dimensions: 1536)->index();
+
+// When you embed
+Embeddings::for([$text])->dimensions(1536)->generate();`, in: { for: 'You ask for 768 numbers, but the column holds 1536', text: String.raw`Embeddings::for([$text])->dimensions(768)->generate();` }, out: { for: 'The PostgreSQL error when you save', text: String.raw`ERROR: expected 1536 dimensions, not 768` } }] },
+{ name: 'Split long documents into chunks', text: String.raw`<p>One embedding for a 50-page file is an average of everything in it, so it's close to nothing in particular. Split the text into pieces of a few paragraphs, and give each piece its own row and embedding.</p>`, code: [
+  { file: 'Three paragraphs per chunk', src: String.raw`$chunks = collect(preg_split('/\n\s*\n/', trim($manual)))
+    ->chunk(3)
+    ->map(fn ($paragraphs) => $paragraphs->implode("\n\n"))
+    ->values();
+
+$vectors = Embeddings::for($chunks->all())->dimensions(1536)->generate()->embeddings;
+
+foreach ($chunks as $i => $chunk) {
+    Article::create([
+        'title' => 'Store manual, part '.($i + 1),
+        'content' => $chunk,
+        'embedding' => $vectors[$i],
+    ]);
+}`, about: 'The text is split wherever there is a blank line.', in: { for: '$manual has 7 paragraphs', text: String.raw`Returns...   Damaged items...   Refunds...   Shipping...   Tracking...   Gift cards...   Contact...` }, out: { for: 'The new rows', text: String.raw`Store manual, part 1   Returns, Damaged items, Refunds
+Store manual, part 2   Shipping, Tracking, Gift cards
+Store manual, part 3   Contact` } }] },
+{ name: 'Embed again when the text changes', text: String.raw`<p>The numbers describe the old text until you replace them. Let the model do it whenever the content changes, so nobody has to remember.</p>`, code: [
+  { file: 'app/Models/Article.php', note: 'Add this method to the model.', src: String.raw`protected static function booted(): void
+{
+    static::saving(function (Article $article) {
+        if ($article->isDirty('content') && ! $article->isDirty('embedding')) {
+            $article->embedding = Str::of($article->content)->toEmbeddings(dimensions: 1536);
+        }
+    });
+}`, about: 'The second check skips articles that already come with an embedding, like the batch sample above. This calls the AI while saving, so use a queued job if your editors notice a delay.', in: { text: String.raw`$article->update(['content' => 'Damaged items can be returned within 60 days.']);
+$article->update(['title' => 'Returns and refunds']);` }, out: { text: String.raw`New content:  embedded again
+New title:    no AI call, because the content is the same` } }] },
+{ name: 'Cache embeddings so you don\'t pay twice', text: String.raw`<p>The same text always gives the same meaning, so there's no reason to pay for it again. With caching on, the SDK keeps each result for 30 days. Searches with <code>whereVectorSimilarTo()</code> and plain text are cached already.</p>`, code: [
+  { file: 'config/ai.php', skip: true, src: String.raw`'caching' => [
+    'embeddings' => [
+        'cache' => true, // false by default
+        'store' => env('CACHE_STORE', 'database'),
+        'individually' => true,
+    ],
+],`, in: { for: 'The same text, embedded twice', text: String.raw`Orders ship in two working days.
+Orders ship in two working days.` }, out: { for: '$response->usage->inputTokens', text: String.raw`First time:   9
+Second time:  0   (read from your cache)` } }] }
       ],
       changed: 'If code reads <code>$response->tokens</code> from an embeddings response, use <code>$response->usage->inputTokens</code> now.',
       quiz: [
@@ -216,10 +264,47 @@ File:    invoices/1042.pdf (one blue ceramic mug, 45.00, paid December 26)` }, o
         ]
       },
       tips: [
-        'The agent must use the same provider that hosts the store. <code>FileSearch</code> works with OpenAI, Azure, Gemini and xAI.',
-        'Removing a file from a store leaves it in the provider\'s storage. Pass <code>deleteFile: true</code> to delete both.',
-        'File search uses a lot of tokens. Watch your usage before going live.',
-        'With several customers, use metadata filters or separate stores so nobody sees another customer\'s files.'
+{ name: 'Use the provider that holds the store', text: String.raw`<p>A store lives on one company's servers, so only that company can search it. Set the provider on the agent, so a change to your default doesn't break it. <code>FileSearch</code> works with OpenAI, Azure, Gemini and xAI.</p>`, code: [
+  { file: 'app/Ai/Agents/PolicyAgent.php', src: String.raw`use Laravel\Ai\Attributes\Provider;
+use Laravel\Ai\Enums\Lab;
+
+#[Provider(Lab::OpenAI)]
+class PolicyAgent implements Agent, HasTools
+{
+    // ...
+}`, in: { for: 'The store is on OpenAI, and someone changes the default provider to Anthropic', text: String.raw`How long do I have to return a damaged item?` }, out: { text: String.raw`With the attribute:     OpenAI answers from your documents
+Without the attribute:  Anthropic answers without searching, and your log says:
+  AI provider [anthropic] skipped provider tools it does not support: [FileSearch].` } }] },
+{ name: 'Delete the file as well as its place in the store', text: String.raw`<p>Removing a file from a store only takes it off the shelf. The file itself stays in the provider's storage, where it may cost money and may hold private data. Pass <code>deleteFile: true</code> to remove both.</p>`, code: [
+  { file: 'Remove an old policy', src: String.raw`use Laravel\Ai\Stores;
+
+$store = Stores::get(config('services.ai_store.id'));
+
+$store->remove('file-abc123', deleteFile: true);`, in: { for: 'The ID that kb:build printed for returns.pdf', text: String.raw`file-abc123` }, out: { for: 'Where the file still exists', text: String.raw`                         In the store   In provider storage
+remove(id)               no             yes
+with deleteFile: true    no             no` } }] },
+{ name: 'Watch the tokens', text: String.raw`<p>The passages found in your files are sent to the model as input, and you pay for them. A short question can cost many times more than a normal one. Print the usage for a few real questions before you go live.</p>`, code: [
+  { file: 'Compare two agents', src: String.raw`$question = 'How long do I have to return a damaged item?';
+
+foreach ([new SupportAgent, new PolicyAgent] as $agent) {
+    $usage = $agent->prompt($question)->usage;
+
+    echo class_basename($agent).": {$usage->inputTokens}\n";
+}`, in: { text: String.raw`How long do I have to return a damaged item?` }, out: { for: 'Example input tokens. Your numbers depend on your files.', text: String.raw`SupportAgent: 120
+PolicyAgent: 6840` } }] },
+{ name: 'Keep customers\' files apart', text: String.raw`<p>If several customers share a store, a search looks through everyone's files. Label each file with its owner when you add it, then filter by that label. Take the ID from the signed-in user, never from the message.</p>`, code: [
+  { file: 'Label, then filter', src: String.raw`// When you upload
+$store->add(
+    Document::fromStorage('contracts/ana.pdf'),
+    metadata: ['customer_id' => $customer->id],
+);
+
+// In the agent's tools()
+new FileSearch(
+    stores: [config('services.ai_store.id')],
+    where: ['customer_id' => $this->user->id],
+);`, about: 'Forgetting the filter shows everything, so for very private files a separate store for each customer is safer.', in: { for: 'Ben asks, and the store also holds Ana\'s contract', text: String.raw`What does my contract say about ending early?` }, out: { text: String.raw`Without where:  may quote Ana's contract
+With where:     searches Ben's files only` } }] }
       ],
       changed: 'Adding a file to a Gemini store now waits until it\'s ready, which can take minutes. Do it in a queued job.',
       quiz: [
@@ -297,9 +382,33 @@ $response->first()->index     1    (counting starts at 0)` } },
 ]` } }
       ],
       tips: [
-        'Reranking needs its own provider: Cohere, Jina, VoyageAI, Bedrock or OpenRouter. The default is Cohere, so add <code>COHERE_API_KEY</code>.',
-        'It can\'t find what search missed. If the right article isn\'t in the first 30, reranking won\'t help.',
-        'It adds one more network call. Skip it if your top results are already good.'
+{ name: 'Add a key for a reranking provider', text: String.raw`<p>OpenAI and Anthropic don't offer reranking in the SDK. You need Cohere, Jina, VoyageAI, Bedrock or OpenRouter. The default is Cohere, so this is often a second account and a second bill.</p>`, code: [
+  { file: '.env', lang: 'bash', src: String.raw`COHERE_API_KEY=`, about: 'Paste the key after the = sign. To use another provider, change default_for_reranking in config/ai.php.', in: { for: 'With a made-up key', text: String.raw`COHERE_API_KEY=your-key-goes-here` }, out: { for: 'If you pass provider: \'openai\' to rerank()', text: String.raw`LogicException: Provider [Laravel\Ai\Providers\OpenAiProvider] does not support reranking.` } }] },
+{ name: 'Check that search finds the right article at all', text: String.raw`<p>Reranking only re-sorts what you give it. If the right article is number 42 and you pass the top 30, it's already gone. When results are bad, find its place first.</p>`, code: [
+  { file: 'Where is the right article?', src: String.raw`$place = Article::query()
+    ->whereVectorSimilarTo('embedding', 'my package arrived broken', minSimilarity: 0.1)
+    ->limit(200)
+    ->pluck('id')
+    ->search(7); // the ID of the article you expect
+
+echo $place === false ? 'Not found' : 'Place '.($place + 1);`, about: 'The low minSimilarity lets weak matches in, so you can see how far down the article is.', in: { for: 'Three possible results', text: String.raw`Place 12
+Place 42
+Not found` }, out: { for: 'What to do', text: String.raw`Place 12:   in your top 30, so reranking can move it up
+Place 42:   raise limit(30) to limit(50)
+Not found:  rewrite or split the article, then embed it again` } }] },
+{ name: 'Skip it if your results are already good', text: String.raw`<p>Reranking adds a network call, a wait and a cost to every search. Compare the top three with and without it for ten real questions. If they rarely change, leave it out.</p>`, code: [
+  { file: 'Before and after', src: String.raw`$found = Article::query()
+    ->whereVectorSimilarTo('embedding', $question, minSimilarity: 0.3)
+    ->limit(30)
+    ->get();
+
+dump($found->take(3)->pluck('title')->all());
+dump($found->rerank(['title', 'content'], $question, limit: 3)->pluck('title')->all());`, in: { for: '$question, for two searches', text: String.raw`1. how do gift cards work
+2. my package arrived broken` }, out: { text: String.raw`1. before: Gift cards, Returns, Shipping
+   after:  Gift cards, Returns, Shipping          no change, not needed
+
+2. before: Shipping, Returns, Damaged items
+   after:  Damaged items, Returns, Shipping       better, worth it` } }] }
       ],
       quiz: [
         { q: 'Why not rerank every article and skip vector search?', a: ['Reranking can\'t read text', 'It would be slow and costly for a large set', 'The results would be the same'], c: 1, why: 'Careful reading doesn\'t scale. Search narrows the list first.' },

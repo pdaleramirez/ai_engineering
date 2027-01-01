@@ -44,10 +44,28 @@ echo agent(instructions: 'You are a cheerful assistant.')->prompt('Say hello in 
 Message:      Say hello in Tagalog.` }, out: { text: String.raw`Kumusta! Magandang araw sa iyo!` } }
   ],
   tips: [
-    'Samples that show only a method leave out the <code>use</code> lines above the class. Your editor can add them for you.',
-    'Never commit your <code>.env</code> file. Anyone with the key can spend your money.',
-    'Set a monthly spending limit in your provider\'s dashboard before you experiment.',
-    'The RAG lessons need PostgreSQL with pgvector, or MariaDB 11.7 or newer. The other lessons work with SQLite.'
+{ name: 'Add the missing use lines', text: String.raw`<p>To stay short, samples that show only one method leave out the <code>use</code> lines at the top of the file. Without them PHP looks for the class in the wrong place and says it doesn't exist. Your editor can usually add them: look for "Import class".</p>`, code: [
+  { file: 'app/Http/Controllers/TicketController.php', note: 'The lines a method-only sample leaves out.', src: String.raw`<?php
+
+namespace App\Http\Controllers;
+
+use App\Ai\Agents\TicketClassifier;
+use App\Models\Ticket;
+use Illuminate\Http\Request;`, about: 'Add one use line for each class the method mentions.', out: { for: 'The error you get without the TicketClassifier line', text: String.raw`Class "App\Http\Controllers\TicketClassifier" not found` } }] },
+{ name: 'Never commit your .env file', text: String.raw`<p>Anyone who has your key can spend your money. New Laravel apps already tell Git to ignore <code>.env</code>, but check before your first push.</p><p>If a key ever reaches GitHub, deleting the file isn't enough, because it stays in the history. Revoke the key in your provider's dashboard and make a new one.</p>`, code: [
+  { file: 'Terminal', lang: 'bash', src: String.raw`git check-ignore .env`, about: 'Asks Git whether it ignores this file.', out: { text: String.raw`Safe:      .env
+Not safe:  (prints nothing, so add .env to your .gitignore file)` } }] },
+{ name: 'Set a spending limit before you experiment', text: String.raw`<p>A small mistake can repeat a paid call many times. Set a monthly limit or a prepaid balance in your provider's dashboard, so the worst case is a stopped app and not a big bill.</p><p>For example, say one call costs $0.01:</p>
+<div class="scroll"><table><thead><tr><th>What happens</th><th>Calls</th><th>Cost</th></tr></thead><tbody>
+<tr><td>You test by hand for an hour</td><td>50</td><td>$0.50</td></tr>
+<tr><td>A loop runs over 20,000 rows by mistake</td><td>20,000</td><td>$200</td></tr>
+<tr><td>The same loop, with a $10 limit</td><td>1,000, then errors</td><td>$10</td></tr>
+</tbody></table></div>`, code: [] },
+{ name: 'Check your database before the RAG lessons', text: String.raw`<p>Searching by meaning needs PostgreSQL with the pgvector extension, or MariaDB 11.7 or newer. Every other lesson works with SQLite, which new Laravel apps use by default, so you can switch later.</p>`, code: [
+  { file: 'php artisan tinker', src: String.raw`DB::connection()->getDriverName();`, about: 'Shows which database your app uses now.', out: { for: 'What it prints, and what that means for the RAG lessons', text: String.raw`"pgsql"    ready, once pgvector is installed
+"mariadb"  ready, if the version is 11.7 or newer
+"sqlite"   not supported. Searching fails with:
+           Vector distance queries are only supported by Postgres and MariaDB.` } }] }
   ],
   quiz: [
     { q: 'You only have an Anthropic key. What should you change?', a: ['Nothing, it is detected for you', 'Set \'default\' to \'anthropic\' in config/ai.php', 'Reinstall the package'], c: 1, why: 'The default text provider is OpenAI until you change it. Images, audio and embeddings have their own defaults and need a provider that supports them.' }

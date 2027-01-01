@@ -884,6 +884,26 @@ class ChatController extends Controller
     ->prompt('Any update on that order?');`, about: '$user is the logged-in customer. The SDK finds their latest conversation, so you don\'t need its ID.', in: { for: 'Sent the next day. In the earlier chat, the customer gave order number 1042.', text: String.raw`Any update on that order?` }, out: { for: 'echo $response. The customer said "that order", and the agent knows which one.', text: String.raw`I don't have a new update on order 1042 yet. Would you like me to pass this to our team?` } }
       ],
       tips: [
+{ name: 'Pick one: continueOrStart() or continueLastConversation()', text: String.raw`<p>Call one or the other, never both together. Each one chooses which chat to use, so a second call replaces the first.</p>
+<div class="scroll"><table><thead><tr><th>Method</th><th>Which chat it uses</th><th>Use it when</th></tr></thead><tbody>
+<tr><td><code>continueOrStart($id, as: $user)</code></td><td>The one with that ID, or a new one if the ID is <code>null</code></td><td>Your page has several chats or a "New chat" button</td></tr>
+<tr><td><code>continueLastConversation($user)</code></td><td>The user's latest chat with this agent, or a new one if there isn't any</td><td>Each user has one ongoing chat, and the page doesn't keep an ID</td></tr>
+</tbody></table></div>
+<p>For most chat pages, choose <code>continueOrStart()</code>. An app can still use both in different places, such as <code>continueLastConversation()</code> behind a "Continue where you left off" button.</p>`, code: [
+  { file: 'Several chats: use the ID', note: 'This is what ChatController above does.', src: String.raw`$response = (new SupportAgent)
+    ->continueOrStart($id, as: $user)
+    ->prompt($data['message']);`, about: 'The ID comes from the browser, so check that the chat belongs to this user first. The SDK doesn\'t do that for you.', in: { for: 'The user has chat A from Monday and chat B from Tuesday', text: String.raw`1. $id is the ID of chat A
+2. $id is null` }, out: { text: String.raw`1. The message goes to chat A
+2. A new chat starts` } },
+  { file: 'One ongoing chat: no ID needed', src: String.raw`$response = (new SupportAgent)
+    ->continueLastConversation($user)
+    ->prompt($data['message']);`, about: 'It looks only at this user\'s own chats, so there is no ID to check. If someone has two chats open in two tabs, both messages go to the latest one.', in: { text: String.raw`1. A user with chat A from Monday and chat B from Tuesday
+2. A user who has never chatted` }, out: { text: String.raw`1. The message goes to chat B
+2. A new chat starts` } },
+  { file: 'Both together: avoid this', src: String.raw`$response = (new SupportAgent)
+    ->continueOrStart($id, as: $user)    // picks chat A
+    ->continueLastConversation($user)    // replaces it with chat B
+    ->prompt($data['message']);`, in: { for: 'The same user', text: String.raw`$id is the ID of chat A` }, out: { text: String.raw`The message goes to chat B, and $id is ignored` } }] },
 { name: 'Run the migrations first', text: String.raw`<p>Conversations are saved in two database tables. If you skip the migrations, the first chat fails because the tables aren't there. You did this already if you followed the setup page.</p>`, code: [
   { file: 'Terminal', lang: 'bash', src: String.raw`php artisan vendor:publish --provider="Laravel\Ai\AiServiceProvider"
 php artisan migrate`, about: 'Creates agent_conversations and agent_conversation_messages.', out: { for: 'The error when the tables are missing, on SQLite', text: String.raw`SQLSTATE[HY000]: General error: 1 no such table: agent_conversations` } }] },

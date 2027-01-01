@@ -642,23 +642,33 @@ if (! $order) {
 <li>It fills in the blanks. <code>:attribute</code> becomes "order id", from the field name <code>order_id</code>. <code>:min</code> becomes 1, from <code>min:1</code>.</li>
 <li><code>validate()</code> stops <code>handle()</code> right there, so the database is never searched. The SDK catches the error and sends the sentence to the model as the tool's result.</li></ol>`,
           code: [
-            { file: 'app/Ai/Tools/LookupOrder.php', note: 'The start of handle().', src: String.raw`public function handle(Request $request): Stringable|string
+            { file: 'app/Ai/Tools/LookupOrder.php', note: 'The whole handle() method.', src: String.raw`public function handle(Request $request): Stringable|string
 {
+    // If a rule fails, handle() stops here and the model gets the message.
     $data = $request->validate([
         'order_id' => 'required|integer|min:1',
     ]);
 
-    // Runs only if every rule passed.
+    // Everything below runs only if every rule passed.
     $order = $this->user->orders()->find($data['order_id']);
 
-    // ...the rest stays the same
-}`, in: { for: 'Four values the model might send', text: String.raw`1. {}
+    if (! $order) {
+        return 'No order with that number was found for this customer.';
+    }
+
+    return json_encode($order->only(['id', 'status', 'total', 'shipped_at']));
+}`, about: 'There is no return for a failed rule, because validate() throws an exception. The SDK catches it and returns the message to the model for you.', in: { for: 'Five values the model might send', text: String.raw`1. {}
 2. {"order_id": "abc"}
 3. {"order_id": 0}
-4. {"order_id": 1042}` }, out: { for: 'The rule that fails, and the message Laravel makes from it', text: String.raw`1. required fails  ->  The order id field is required.
-2. integer fails   ->  The order id field must be an integer.
-3. min:1 fails     ->  The order id field must be at least 1.
-4. all pass        ->  no message, and the order is looked up` } },
+4. {"order_id": 9999}
+5. {"order_id": 1042}` }, out: { for: 'What the model gets back each time', text: String.raw`From validate(), because a rule failed:
+1. required  ->  The order id field is required.
+2. integer   ->  The order id field must be an integer.
+3. min:1     ->  The order id field must be at least 1.
+
+From your return lines, because every rule passed:
+4. No order with that number was found for this customer.
+5. {"id":1042,"status":"shipped","total":"45.00","shipped_at":"2026-12-26T02:15:00.000000Z"}` } },
             { file: 'What the model does with the message', note: 'You don\'t write any code for this part.', src: String.raw`(new SupportAgent($user))->prompt('Where is my order #1042?');`, about: 'This takes three steps, so the agent needs MaxSteps of 3 or more. The next tip explains that.', in: { text: String.raw`Where is my order #1042?` }, out: { for: 'If the model gets the number wrong at first', text: String.raw`1. The model calls:     LookupOrder {"order_id": 0}
    Your tool answers:   The order id field must be at least 1.
 2. The model retries:   LookupOrder {"order_id": 1042}
@@ -1626,14 +1636,36 @@ Without it:              ApprovalMismatchException: Approval decisions do not ma
   { file: 'app/Providers/AppServiceProvider.php', note: 'Inside boot(). is_manager is a column you add yourself.', src: String.raw`Gate::define('approve-refunds', fn (User $user) => $user->is_manager);`, about: 'Names the rule once, so every route can use it.', in: { text: String.raw`Ana: is_manager = false
 Ben: is_manager = true` }, out: { text: String.raw`Ana: not allowed
 Ben: allowed` } },
-  { file: 'app/Http/Controllers/ApprovalController.php', note: 'The first lines of the method.', frag: true, src: String.raw`public function store(Request $request, Conversation $conversation)
+  { file: 'app/Http/Controllers/ApprovalController.php', note: 'The whole store() method.', frag: true, src: String.raw`public function store(Request $request, Conversation $conversation)
 {
+    // Anyone who isn't a manager is stopped here with a 403.
     Gate::authorize('approve-refunds');
 
-    // Only now build the decisions and continue the conversation.
-}`, in: { text: String.raw`Ana, a customer, posts a decision to approve her own refund` }, out: { for: 'The JSON she gets, with status 403', text: String.raw`{
-  "message": "This action is unauthorized."
-}` } }] },
+    $data = $request->validate([
+        'decisions' => 'required|array',
+        'decisions.*' => 'required|boolean',
+    ]);
+
+    $decisions = collect($data['decisions'])
+        ->map(fn ($approved) => $approved
+            ? Decision::approve()
+            : Decision::reject('Not approved by the manager.'))
+        ->all();
+
+    $customer = $conversation->participant;
+
+    $response = (new SupportAgent)
+        ->continue($conversation->id, as: $customer)
+        ->prompt(Decisions::from($decisions)->rejectRemaining('Not approved by the manager.'));
+
+    return ['reply' => $response->text];
+}`, about: 'Conversation is Laravel\\Ai\\Models\\Conversation. The chat belongs to the customer, so the run continues as them, even though a manager decides.', in: { for: 'Ana, a customer, and Ben, a manager, each post the same decision', text: String.raw`{
+  "decisions": { "call_abc": true }
+}` }, out: { text: String.raw`Ana, with status 403:
+{ "message": "This action is unauthorized." }
+
+Ben, with status 200:
+{ "reply": "Your refund of 45 on order 1042 went through." }` } }] },
 { name: 'If the model fails after a yes, don\'t approve again', text: String.raw`<p>An approved tool runs first, and its result is saved. Only then does the model write its reply. If that reply fails, the refund has already happened, and the approval is used up. Ask for the reply with a normal message.</p>`, code: [
   { file: 'Recover from a failed reply', src: String.raw`$agent = (new SupportAgent)->continue($conversationId, as: $user);
 

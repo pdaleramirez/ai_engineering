@@ -1041,6 +1041,59 @@ text_delta  {"delta": "share your order number?"}` }, out: { for: 'The chat bubb
 If it fails:  Sorry, please try again.` } }
       ],
       tips: [
+{ name: 'Stream and broadcast output, side by side', text: String.raw`<p>Both send the <strong>same events with the same text</strong>. What differs is the route they take to the browser, and what your own request gets back.</p>
+<div class="scroll"><table><thead><tr><th></th><th>stream()</th><th>broadcastOnQueue()</th></tr></thead><tbody>
+<tr><td>What your request gets back</td><td>The reply itself, piece by piece</td><td>A quick "started" answer, with no reply in it</td></tr>
+<tr><td>How the reply travels</td><td>Down the same HTTP request</td><td>Over a WebSocket channel, sent by a queue worker</td></tr>
+<tr><td>What one piece looks like</td><td>A line that starts with <code>data:</code></td><td>A named event, such as <code>text_delta</code></td></tr>
+<tr><td>How you know it's finished</td><td><code>stream_end</code>, then <code>data: [DONE]</code></td><td><code>stream_end</code> only</td></tr>
+<tr><td>Who sees it</td><td>The browser that asked</td><td>Everyone listening on the channel</td></tr>
+<tr><td>If the user closes the page</td><td>The reply may be cut off</td><td>The worker still finishes it</td></tr>
+<tr><td>What you need running</td><td>Only your app</td><td>Your app, a queue worker and a WebSocket server</td></tr>
+</tbody></table></div>
+<p>Start with <code>stream()</code> for a normal chat box. Choose broadcasting when the work runs in the background or several people watch the same reply.</p>`, code: [
+  { file: 'With stream()', src: String.raw`Route::post('/chat/stream', function (Request $request) {
+    $data = $request->validate(['message' => 'required|string|max:2000']);
+
+    return (new SupportAgent)->stream($data['message']);
+})->middleware('auth');`, about: 'You return the stream, so the reply is the response.', in: { text: String.raw`{ "message": "Hello" }` }, out: { for: 'The response to the POST (IDs and other fields left out)', text: String.raw`data: {"type":"stream_start"}
+
+data: {"type":"text_start"}
+
+data: {"type":"text_delta","delta":"Hello! "}
+
+data: {"type":"text_delta","delta":"How can I help you?"}
+
+data: {"type":"text_end"}
+
+data: {"type":"stream_end","reason":"stop"}
+
+data: [DONE]` } },
+  { file: 'With broadcastOnQueue()', src: String.raw`Route::post('/chat/broadcast', function (Request $request) {
+    $data = $request->validate(['message' => 'required|string|max:2000']);
+
+    (new SupportAgent)->broadcastOnQueue(
+        $data['message'],
+        new PrivateChannel('chat.'.$request->user()->id),
+    );
+
+    return response()->json(['status' => 'started'], 202);
+})->middleware('auth');`, about: 'You return your own short answer. The reply comes later on the channel, so the page must already be listening with Echo.', in: { text: String.raw`{ "message": "Hello" }` }, out: { for: 'Two separate things (IDs and other fields left out)', text: String.raw`1. The response to the POST, right away:
+{"status":"started"}
+
+2. Events on the private channel chat.7, once the worker runs:
+stream_start  {"type":"stream_start"}
+text_start    {"type":"text_start"}
+text_delta    {"type":"text_delta","delta":"Hello! "}
+text_delta    {"type":"text_delta","delta":"How can I help you?"}
+text_end      {"type":"text_end"}
+stream_end    {"type":"stream_end","reason":"stop"}` } },
+  { file: 'Show the text in the browser', lang: 'js', src: String.raw`// stream(): cut the "data:" lines apart yourself. ask() is in chat.js above.
+ask('Hello', bubble);
+
+// broadcastOnQueue(): Echo hands you each event, already read.
+Echo.private('chat.7')
+  .listen('.text_delta', (event) => (bubble.textContent += event.delta));`, in: { text: String.raw`The pieces "Hello! " and "How can I help you?"` }, out: { for: 'The chat bubble, the same both ways', text: String.raw`Hello! How can I help you?` } }] },
 { name: 'Add model text with textContent', text: String.raw`<p>With <code>innerHTML</code>, the browser treats the reply as part of your page. If the reply contains a tag, the browser runs it. <code>textContent</code> shows the same characters as plain text.</p>`, code: [
   { file: 'resources/js/chat.js', lang: 'js', src: String.raw`bubble.innerHTML += event.delta;    // Unsafe
 bubble.textContent += event.delta;  // Safe`, in: { for: 'A customer tricks the agent into replying with', text: String.raw`<img src="x" onerror="alert('hacked')">` }, out: { text: String.raw`innerHTML:    a pop-up that says "hacked"

@@ -1051,24 +1051,37 @@ If it fails:  Sorry, please try again.` } }
 <tr><td>If the user closes the page</td><td>The reply may be cut off</td><td>The worker still finishes it</td></tr>
 <tr><td>What you need running</td><td>Only your app</td><td>Your app, a queue worker and a WebSocket server</td></tr>
 </tbody></table></div>
+<p><strong>What the user sees, second by second.</strong> The user presses Send at 0 seconds. <code>prompt()</code> is here too, to show what happens with neither.</p>
+<div class="scroll"><table><thead><tr><th>Time</th><th>prompt()</th><th>stream()</th><th>broadcastOnQueue()</th></tr></thead><tbody>
+<tr><td>0.1s</td><td>(nothing)</td><td>(nothing)</td><td>(nothing yet, but the request has ended)</td></tr>
+<tr><td>1.0s</td><td>(nothing)</td><td>Hello!</td><td>(nothing)</td></tr>
+<tr><td>1.5s</td><td>(nothing)</td><td>Hello!</td><td>Hello!</td></tr>
+<tr><td>2.0s</td><td>(nothing)</td><td>Hello! How can I</td><td>Hello!</td></tr>
+<tr><td>2.5s</td><td>(nothing)</td><td>Hello! How can I</td><td>Hello! How can I</td></tr>
+<tr><td>3.0s</td><td>Hello! How can I help you?</td><td>Hello! How can I help you?</td><td>Hello! How can I</td></tr>
+<tr><td>3.5s</td><td>(finished)</td><td>(finished)</td><td>Hello! How can I help you?</td></tr>
+</tbody></table></div>
+<p>These are example times. Here the model needs 3 seconds in all three cases. Broadcasting runs half a second behind because a queue worker has to pick up the job first. If the worker is busy, the wait is longer.</p>
 <p>Start with <code>stream()</code> for a normal chat box. Choose broadcasting when the work runs in the background or several people watch the same reply.</p>`, code: [
   { file: 'With stream()', src: String.raw`Route::post('/chat/stream', function (Request $request) {
     $data = $request->validate(['message' => 'required|string|max:2000']);
 
     return (new SupportAgent)->stream($data['message']);
-})->middleware('auth');`, about: 'You return the stream, so the reply is the response.', in: { text: String.raw`{ "message": "Hello" }` }, out: { for: 'The response to the POST (IDs and other fields left out)', text: String.raw`data: {"type":"stream_start"}
+})->middleware('auth');`, about: 'You return the stream, so the reply is the response.', in: { text: String.raw`{ "message": "Hello" }` }, out: { for: 'The response to the POST. The // times are added here to show when each piece arrives. They aren\'t in the real output. (Some fields left out.)', text: String.raw`data: {"type":"stream_start"}                     // 1.0s
 
-data: {"type":"text_start"}
+data: {"type":"text_start"}                       // 1.0s
 
-data: {"type":"text_delta","delta":"Hello! "}
+data: {"type":"text_delta","delta":"Hello! "}     // 1.0s
 
-data: {"type":"text_delta","delta":"How can I help you?"}
+data: {"type":"text_delta","delta":"How can I "}  // 2.0s
 
-data: {"type":"text_end"}
+data: {"type":"text_delta","delta":"help you?"}   // 3.0s
 
-data: {"type":"stream_end","reason":"stop"}
+data: {"type":"text_end"}                         // 3.0s
 
-data: [DONE]` } },
+data: {"type":"stream_end","reason":"stop"}       // 3.0s
+
+data: [DONE]                                      // 3.0s, ends` } },
   { file: 'With broadcastOnQueue()', src: String.raw`Route::post('/chat/broadcast', function (Request $request) {
     $data = $request->validate(['message' => 'required|string|max:2000']);
 
@@ -1078,22 +1091,23 @@ data: [DONE]` } },
     );
 
     return response()->json(['status' => 'started'], 202);
-})->middleware('auth');`, about: 'You return your own short answer. The reply comes later on the channel, so the page must already be listening with Echo.', in: { text: String.raw`{ "message": "Hello" }` }, out: { for: 'Two separate things (IDs and other fields left out)', text: String.raw`1. The response to the POST, right away:
-{"status":"started"}
+})->middleware('auth');`, about: 'You return your own short answer. The reply comes later on the channel, so the page must already be listening with Echo.', in: { text: String.raw`{ "message": "Hello" }` }, out: { for: 'Two separate things, with the same kind of // times added. (Some fields left out.)', text: String.raw`1. The response to the POST:
+{"status":"started"}                     // 0.1s, ends
 
-2. Events on the private channel chat.7, once the worker runs:
-stream_start  {"type":"stream_start"}
-text_start    {"type":"text_start"}
-text_delta    {"type":"text_delta","delta":"Hello! "}
-text_delta    {"type":"text_delta","delta":"How can I help you?"}
-text_end      {"type":"text_end"}
-stream_end    {"type":"stream_end","reason":"stop"}` } },
+2. Events on the private channel chat.7:
+stream_start  {"provider":"openai"}      // 1.5s
+text_start    {"message_id":"msg_1"}     // 1.5s
+text_delta    {"delta":"Hello! "}        // 1.5s
+text_delta    {"delta":"How can I "}     // 2.5s
+text_delta    {"delta":"help you?"}      // 3.5s
+text_end      {"message_id":"msg_1"}     // 3.5s
+stream_end    {"reason":"stop"}          // 3.5s` } },
   { file: 'Show the text in the browser', lang: 'js', src: String.raw`// stream(): cut the "data:" lines apart yourself. ask() is in chat.js above.
 ask('Hello', bubble);
 
 // broadcastOnQueue(): Echo hands you each event, already read.
 Echo.private('chat.7')
-  .listen('.text_delta', (event) => (bubble.textContent += event.delta));`, in: { text: String.raw`The pieces "Hello! " and "How can I help you?"` }, out: { for: 'The chat bubble, the same both ways', text: String.raw`Hello! How can I help you?` } }] },
+  .listen('.text_delta', (event) => (bubble.textContent += event.delta));`, in: { text: String.raw`The pieces "Hello! ", "How can I " and "help you?"` }, out: { for: 'The chat bubble, the same both ways', text: String.raw`Hello! How can I help you?` } }] },
 { name: 'Add model text with textContent', text: String.raw`<p>With <code>innerHTML</code>, the browser treats the reply as part of your page. If the reply contains a tag, the browser runs it. <code>textContent</code> shows the same characters as plain text.</p>`, code: [
   { file: 'resources/js/chat.js', lang: 'js', src: String.raw`bubble.innerHTML += event.delta;    // Unsafe
 bubble.textContent += event.delta;  // Safe`, in: { for: 'A customer tricks the agent into replying with', text: String.raw`<img src="x" onerror="alert('hacked')">` }, out: { text: String.raw`innerHTML:    a pop-up that says "hacked"

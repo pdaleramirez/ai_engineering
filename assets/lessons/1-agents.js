@@ -937,7 +937,16 @@ Without it:             Your order number is 1042.` } }] },
   { file: 'config/ai.php', skip: true, src: String.raw`'conversations' => [
     'generate_title' => false,
 ],`, in: { for: 'The first message of a chat', text: String.raw`My parcel for order 1042 arrived with a broken mug inside. Can I return it?` }, out: { for: 'The saved title', text: String.raw`true:   Return request for a broken mug   (one extra AI call)
-false:  My parcel for order 1042 arrived with a broken mug...` } }] }
+false:  My parcel for order 1042 arrived with a broken mug...` } }] },
+{ name: 'New in 1.7.0: saved chats are readable in every language', text: String.raw`<p>The SDK saves the details of each reply as JSON in the <code>steps</code> column. Before 1.7.0, letters outside plain English were stored as codes, so a Japanese reply was unreadable when you opened the table. Now they're stored as written.</p>
+<p>Your app shows the same text either way, because Laravel turns the codes back into letters. It helps when you read or search the table yourself. Rows saved earlier keep their codes.</p>`, code: [
+  { file: 'Look at the newest saved reply', src: String.raw`use Illuminate\Support\Facades\DB;
+
+DB::table('agent_conversation_messages')
+    ->where('role', 'assistant')
+    ->latest('id')
+    ->value('steps');`, in: { for: 'The agent replied', text: String.raw`こんにちは` }, out: { for: 'The steps column (shortened)', text: String.raw`Before 1.7.0:  [{"content":"\u3053\u3093\u306b\u3061\u306f", ...}]
+From 1.7.0:    [{"content":"こんにちは", ...}]` } }] }
       ],
       changed: 'SDK 1.0 stores each turn in one <code>steps</code> column instead of <code>tool_calls</code> and <code>tool_results</code>. Also, <code>continueLastConversation()</code> now finds the last chat with <em>this</em> agent, not with any agent.',
       quiz: [
@@ -1650,6 +1659,37 @@ class SupportAgent implements Agent, HasTools
    Good news! Order 1042 can be refunded, because it arrived less than 30 days ago.` } }
       ],
       tips: [
+{ name: 'New in 1.7.0: each call gets its own conversation', text: String.raw`<p>This matters only if your sub-agent <strong>saves its chats</strong> with <code>RemembersConversations</code>. Say the parent calls the refunds specialist twice, once for order 1042 and once for order 1050.</p>
+<ul><li><strong>Before 1.7.0,</strong> both calls went into one saved conversation. The second call could see the first one, so details of order 1042 could slip into the answer about order 1050.</li>
+<li><strong>From 1.7.0,</strong> each call starts a new conversation. The answers can't mix, and each saved chat is about one task.</li></ul>
+<p>You don't change any code for this. Update the package with <code>composer update laravel/ai</code>.</p>`, code: [
+  { file: 'app/Ai/Agents/RefundsAgent.php', note: 'Add memory to the specialist. Its other methods stay the same.', skip: true, src: String.raw`use Laravel\Ai\Concerns\RemembersConversations;
+use Laravel\Ai\Contracts\Conversational;
+
+class RefundsAgent implements Agent, CanActAsTool, Conversational, HasTools
+{
+    use Promptable, RemembersConversations;
+
+    // ...
+}`, about: 'Useful when you want to look back at what the specialist was asked and what it said.', in: { text: String.raw`{"task": "Can order 1042 be refunded?"}` }, out: { text: String.raw`The task and the answer can now be saved, once you add forUser() below` } },
+  { file: 'app/Ai/Agents/SupportAgent.php', frag: true, src: String.raw`public function tools(): iterable
+{
+    return [
+        (new RefundsAgent($this->user))->forUser($this->user),
+    ];
+}`, about: 'Without forUser(), the specialist still works, but nothing is saved.', in: { for: 'One message that leads to two calls', text: String.raw`Can I get refunds for orders 1042 and 1050?` }, out: { for: 'The agent_conversation_messages table (IDs shortened)', text: String.raw`Before 1.7.0: one shared conversation
+conversation  role       content
+a1            user       Can order 1042 be refunded?
+a1            assistant  Yes, it arrived 12 days ago.
+a1            user       Can order 1050 be refunded?
+a1            assistant  No, it arrived 45 days ago.
+
+From 1.7.0: one conversation for each call
+conversation  role       content
+a1            user       Can order 1042 be refunded?
+a1            assistant  Yes, it arrived 12 days ago.
+b2            user       Can order 1050 be refunded?
+b2            assistant  No, it arrived 45 days ago.` } }] },
 { name: 'Tell the parent what to include', text: String.raw`<p>The specialist sees only the task the parent writes. The parent, in turn, knows only what the description asks for. If the description doesn't mention the order number, it may be left out, and the specialist can't do its job.</p>`, code: [
   { file: 'app/Ai/Agents/RefundsAgent.php', src: String.raw`// Vague
 return 'Handles refunds.';
@@ -2103,6 +2143,20 @@ Second call  0                       3850` } }
         ]
       },
       tips: [
+{ name: 'New in 1.7.0: cache the conversation too', text: String.raw`<p><code>CacheInstructions</code> and <code>CacheToolDefinitions</code> cover only the start of the request. In a long chat, the earlier messages are sent again every time as well. <code>CacheMessages</code> caches those, so each new turn reads the older ones at the cheaper price.</p>
+<p>It works with Anthropic, Bedrock and OpenRouter. Other providers ignore it. Use it for real back-and-forth chats. For one-off questions, you pay to save a cache that nobody reads.</p>`, code: [
+  { file: 'app/Ai/Agents/SupportAgent.php', skip: true, note: 'Above the class.', src: String.raw`use Laravel\Ai\Attributes\CacheInstructions;
+use Laravel\Ai\Attributes\CacheMessages;
+use Laravel\Ai\Attributes\CacheToolDefinitions;
+
+#[CacheToolDefinitions]
+#[CacheInstructions]
+#[CacheMessages]
+class SupportAgent implements Agent, Conversational, HasTools
+{
+    // ...
+}`, about: 'The cache lasts five minutes. #[CacheMessages(\'1h\')] keeps it for an hour, but then the other two need \'1h\' as well, or you get an error.', in: { for: 'The third message in a chat', text: String.raw`And can I return it?` }, out: { for: 'What is read from the cache', text: String.raw`Without CacheMessages:  tools and instructions
+With CacheMessages:     tools, instructions and the first two turns` } }] },
 { name: 'Steer the style with words, not temperature', text: String.raw`<p>Temperature and top_p control how varied the wording is. Newer Claude models, including Opus 5.5 and Sonnet 5.5, don't take them. The SDK knows this and leaves them out, so the attribute does nothing there. Describe the style you want, which works with every provider.</p>`, code: [
   { file: 'app/Ai/Agents/PolicyAgent.php', frag: true, src: String.raw`#[Model('claude-opus-5-5')]
 #[Temperature(0.2)] // has no effect on this model

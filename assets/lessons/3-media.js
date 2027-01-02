@@ -264,6 +264,34 @@ $ticket = (new TicketClassifier)->prompt($text);`, in: { for: 'A recording', tex
 ]` } }
       ],
       tips: [
+{ name: 'New in 1.7.0: queue audio from a web address', text: String.raw`<p>Phone services often send you a link to a recording, not the file. Before 1.7.0 you had to download it yourself before you could queue it. Now you pass the link to <code>fromUrl()</code>, and the audio is fetched later, while the job runs.</p>
+<ul><li><strong>The link must still work when the job runs.</strong> If it expires after a few minutes and your queue is busy, the job fails.</li>
+<li><strong>The link must be public.</strong> When the SDK downloads the file, it refuses private addresses such as <code>localhost</code>, and files over 100 MB.</li></ul>`, code: [
+  { file: 'app/Http/Controllers/RecordingController.php', note: 'Your phone service calls this when a recording is ready.', frag: true, src: String.raw`public function store(Request $request)
+{
+    $data = $request->validate(['recording_url' => 'required|url:https']);
+
+    $callId = Call::create(['status' => 'processing'])->id;
+
+    Transcription::fromUrl($data['recording_url'])
+        ->queue()
+        ->then(function (TranscriptionResponse $transcript) use ($callId) {
+            Call::whereKey($callId)->update([
+                'status' => 'done',
+                'transcript' => $transcript->text,
+            ]);
+        })
+        ->catch(function (Throwable $e) use ($callId) {
+            report($e);
+            Call::whereKey($callId)->update(['status' => 'failed']);
+        });
+
+    return response()->noContent();
+}`, about: 'Anyone could send a link to this address, and each one costs you money. Check the signature that your phone service adds to its requests before you run this.', in: { text: String.raw`{
+  "recording_url": "https://example.com/calls/1042.mp3"
+}` }, out: { for: 'The same call, before and after the job runs', text: String.raw`Right away:       status: processing  transcript: null
+After the job:    status: done        transcript: Hi, I was charged twice...
+If the link died: status: failed      transcript: null` } }] },
 { name: 'Pick a model that can separate speakers', text: String.raw`<p><code>diarize()</code> doesn't work with every model. OpenAI's default model in the SDK can't do it, so you must name one that can. ElevenLabs, Mistral and Gemini also support it. Groq and OpenRouter don't.</p>`, code: [
   { file: 'Name the provider and model', src: String.raw`use Laravel\Ai\Enums\Lab;
 use Laravel\Ai\Transcription;
@@ -374,6 +402,23 @@ $result['anger']->label()                  "Annoyed"` } },
         ]
       },
       tips: [
+{ name: 'New in 1.7.0: decisions through Laravel Cloud', text: String.raw`<p>Laravel Cloud can now answer classification questions. It uses <strong>Clef 2</strong>, a model from Cloudflare made for decisions. All three types work: yes/no, pick-one and score. You need a Laravel Cloud key, but no TypeSafe key.</p>`, code: [
+  { file: '.env', lang: 'bash', src: String.raw`LARAVEL_CLOUD_MODEL_GATEWAY_API_KEY=your-key-here`, about: 'The same key works for embeddings and for agents that use Laravel Cloud.', out: { for: 'If the key is missing or wrong', text: String.raw`InvalidApiKeyException: Missing or invalid API key for AI provider [laravel-cloud].` } },
+  { file: 'Ask through Laravel Cloud', src: String.raw`use Laravel\Ai\Classification;
+use Laravel\Ai\Classification\Boolean;
+use Laravel\Ai\Enums\Lab;
+
+$result = Classification::of('I was charged twice. Please fix this today!')
+    ->question('urgent', new Boolean('Does this need a reply today?'))
+    ->classify(Lab::LaravelCloud);
+
+$result['urgent']->probability;
+$result['urgent']->isTrue(threshold: 0.8);
+$result->meta->model;`, in: { text: String.raw`I was charged twice. Please fix this today!` }, out: { text: String.raw`probability  0.93
+isTrue()     true
+model        "cloudflare/clef-2"` } },
+  { file: 'config/ai.php', skip: true, note: 'Use it everywhere.', src: String.raw`'default_for_classification' => 'laravel-cloud',`, about: 'Now the short helpers, such as Str::of($text)->decide(...), use it too. Test your thresholds again after a switch, because each model scores differently.', in: { for: 'The spam sample above', text: String.raw`Win a FREE phone!!! Click here now` }, out: { for: 'Which provider answers', text: String.raw`Before:  typesafe
+After:   laravel-cloud` } }] },
 { name: 'Pin the version, because this may change', text: String.raw`<p>Classification is marked experimental. A minor update, such as 1.7 to 1.8, could rename a method. Allow only small fixes, then move up when you've read the release notes.</p>`, code: [
   { file: 'Terminal', lang: 'bash', src: String.raw`composer require "laravel/ai:~1.7.0"`, about: 'Use the version you have now. composer show laravel/ai tells you.', in: { text: String.raw`Versions released later: 1.7.1, 1.8.0` }, out: { for: 'What composer update installs', text: String.raw`~1.7.0:  1.7.1
 ^1.7:    1.8.0` } }] },

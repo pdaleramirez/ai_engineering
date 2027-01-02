@@ -100,6 +100,21 @@ Shipping: Orders ship in two working days.` }, out: { for: 'The articles table',
 Agent: Sorry your package arrived broken! You can return it within 30 days.` } }
       ],
       tips: [
+{ name: 'New in 1.7.0: embeddings through Laravel Cloud', text: String.raw`<p>Laravel Cloud, the hosting service from the Laravel team, can now make embeddings too. You use one Laravel Cloud key instead of a separate key for OpenAI or another provider. The rest of your code stays the same.</p>
+<p>Watch the size. Laravel Cloud's default model gives <strong>1,024</strong> numbers, and the samples above use 1,536. Use 1,024 in the migration and everywhere you embed.</p>`, code: [
+  { file: '.env', lang: 'bash', src: String.raw`LARAVEL_CLOUD_MODEL_GATEWAY_API_KEY=your-key-here`, about: 'The key for the model gateway in your Laravel Cloud account. First run composer update laravel/ai, then check that composer show laravel/ai says 1.7.0 or newer.', out: { for: 'If the key is missing or wrong', text: String.raw`InvalidApiKeyException: Missing or invalid API key for AI provider [laravel-cloud].` } },
+  { file: 'Try it on one text', src: String.raw`use Laravel\Ai\Embeddings;
+use Laravel\Ai\Enums\Lab;
+
+$response = Embeddings::for(['Damaged items can be returned within 30 days.'])
+    ->dimensions(1024)
+    ->generate(Lab::LaravelCloud);
+
+$response->embeddings[0];
+$response->meta->model;`, in: { text: String.raw`Damaged items can be returned within 30 days.` }, out: { text: String.raw`embeddings[0]  [0.0213, -0.0148, 0.0067, ...]   (1,024 numbers)
+model          "amazon/nova-2-multimodal-embeddings"` } },
+  { file: 'config/ai.php', skip: true, note: 'Use it everywhere, searches included.', src: String.raw`'default_for_embeddings' => 'laravel-cloud',`, about: 'whereVectorSimilarTo() uses this default when you pass plain text. Switching an existing app? Change the column to 1024 and embed every article again.', in: { for: 'A search', text: String.raw`my package arrived broken` }, out: { for: 'Which provider turns it into numbers', text: String.raw`Before:  openai
+After:   laravel-cloud` } }] },
 { name: 'Use one embedding model for everything', text: String.raw`<p>Each model has its own way of turning meaning into numbers. Comparing numbers from two models is like comparing a distance in miles with a price in pesos: you get a result, but it means nothing. Set the model once in config, and both your articles and your searches use it.</p>`, code: [
   { file: 'config/ai.php', skip: true, note: 'Inside providers, under openai.', src: String.raw`'openai' => [
     'driver' => 'openai',

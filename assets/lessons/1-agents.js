@@ -1045,11 +1045,30 @@ If it fails:  Sorry, please try again.` } }
   { file: 'resources/js/chat.js', lang: 'js', src: String.raw`bubble.innerHTML += event.delta;    // Unsafe
 bubble.textContent += event.delta;  // Safe`, in: { for: 'A customer tricks the agent into replying with', text: String.raw`<img src="x" onerror="alert('hacked')">` }, out: { text: String.raw`innerHTML:    a pop-up that says "hacked"
 textContent:  the text <img src="x" onerror="alert('hacked')">` } }] },
-{ name: 'If the text arrives all at once, look for buffering', text: String.raw`<p>Buffering means something between Laravel and the browser collects the whole reply before passing it on. The SDK already sends a header that tells nginx not to do that, so check what else is in between: a CDN, a load balancer, compression, or an nginx setting that ignores the header.</p><p>This command skips the browser, so you can see where the delay is. Use a test route without login, on your own machine.</p>`, code: [
-  { file: 'Terminal', lang: 'bash', src: String.raw`curl -N http://localhost:8000/chat/stream-test`, about: '-N tells curl to show each piece as it arrives. Run it against your local app first, then your live site.', out: { for: 'Watch the timing, not just the text', text: String.raw`Working:    data: {...,"delta":"Hello! "}      after 1 second
-            data: {...,"delta":"How can I "}   a moment later
+{ name: 'If the text arrives all at once, look for buffering', text: String.raw`<p>Buffering means something between Laravel and the browser collects the whole reply before passing it on. For streaming you want it <strong>off</strong>.</p>
+<div class="scroll"><table><thead><tr><th></th><th>Buffering off (good)</th><th>Buffering on (bad)</th></tr></thead><tbody>
+<tr><td>The text you get</td><td>The full reply</td><td>The same full reply</td></tr>
+<tr><td>When it arrives</td><td>Piece by piece, as it's written</td><td>All at once, at the end</td></tr>
+<tr><td>What the user sees</td><td>Words appearing</td><td>An empty bubble, then everything</td></tr>
+</tbody></table></div>
+<p>The SDK already sends a header that tells nginx not to buffer, so check what else is in between: a CDN, a load balancer, compression, or an nginx setting that ignores the header. To see where the delay is, test without the browser.</p>`, code: [
+  { file: 'routes/web.php', note: 'A test route that exists only on your own machine.', src: String.raw`use App\Ai\Agents\SupportAgent;
+use Illuminate\Support\Facades\Route;
 
-Buffered:   nothing for 5 seconds, then every line at once` } }] },
+if (app()->isLocal()) {
+    Route::get('/chat/stream-test', fn () => (new SupportAgent)->stream('Hello'));
+}`, about: 'It has no login, and each visit is a paid AI call, so keep the isLocal() check.', in: { text: String.raw`Hello` }, out: { for: 'The reply, sent as a stream', text: String.raw`Hello! How can I help you?` } },
+  { file: 'Terminal', lang: 'bash', src: String.raw`curl -N http://localhost:8000/chat/stream-test`, about: '-N stops curl from doing its own buffering, so you see each piece when it arrives.', out: { for: 'The same lines both times. Only the timing is different. (Shortened, with example times.)', text: String.raw`Buffering off, which is what you want:
+  after 1 second    data: {"type":"text_delta","delta":"Hello! "}
+  after 2 seconds   data: {"type":"text_delta","delta":"How can I "}
+  after 3 seconds   data: {"type":"text_delta","delta":"help you?"}
+
+Buffering on, which is the problem:
+  after 1 second    (nothing)
+  after 2 seconds   (nothing)
+  after 3 seconds   data: {"type":"text_delta","delta":"Hello! "}
+                    data: {"type":"text_delta","delta":"How can I "}
+                    data: {"type":"text_delta","delta":"help you?"}` } }] },
 { name: 'Keep big events out of WebSockets', text: String.raw`<p>This matters only if you broadcast. Some WebSocket services refuse messages over about 10 KB, and a tool that returns a long list can pass that. The broadcast then fails. Skip the tool events, since the customer doesn't need to see them.</p>`, code: [
   { file: 'app/Ai/Agents/SupportAgent.php', src: String.raw`use Laravel\Ai\Attributes\WithoutBroadcasting;
 use Laravel\Ai\Streaming\Events\ToolCall;

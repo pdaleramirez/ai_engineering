@@ -1185,7 +1185,13 @@ data: {"type":"text-delta","id":"msg_1","delta":"How can I help you?"}` } }] }
       docs: 'queueing',
       videos: [{ yt: '39rkuXZEe6I', at: 286, note: 'Starts at the queueing part.' }],
       what: `<p>AI calls are slow, and most of them don't need the user to wait. Tagging a ticket or summarizing a document can happen after the page loads.</p>
-<p>Swap <code>prompt()</code> for <code>queue()</code> and the call becomes a normal Laravel job. The user gets an instant reply, and your worker does the slow part.</p>`,
+<p>Swap <code>prompt()</code> for <code>queue()</code> and the call becomes a normal Laravel job. The user gets an instant reply, and your worker does the slow part.</p>
+<p><strong>Why not just use <code>prompt()</code> or <code>stream()</code>?</strong> Both keep the user's request open until the model is done. That causes four problems, and a queue helps with each one:</p>
+<ul><li><strong>The user waits.</strong> With <code>queue()</code> the page answers right away.</li>
+<li><strong>Long work can hit a time limit.</strong> Web servers often cut off a request after 30 or 60 seconds. A job runs outside the request, under the worker's own limit, which you can raise.</li>
+<li><strong>One failure can spoil the whole request.</strong> If the AI provider is down, <code>prompt()</code> can turn a simple form into an error page. With a job the form still works, and <code>catch()</code> handles the problem.</li>
+<li><strong>Many requests at once.</strong> If 100 people send the form together, <code>prompt()</code> starts 100 AI calls and keeps 100 requests open. With a queue the jobs wait in line, and two workers make two calls at a time.</li></ul>
+<p>The price is that you don't have the answer yet when the page loads. So if the user is watching for the reply, use <code>stream()</code>. If your next line of code needs the answer, use <code>prompt()</code>.</p>`,
       how: [
         ['Call queue()', 'It takes the same message you\'d give to <code>prompt()</code>.'],
         ['Laravel stores a job', 'Your request ends right away.'],
@@ -1225,7 +1231,48 @@ If the job fails:     status: needs_review  category: null      priority: null` 
 2026-12-28 10:15:02 App\Ai\Agents\TicketClassifier ... RUNNING
 2026-12-28 10:15:04 App\Ai\Agents\TicketClassifier ... 2s DONE` } }
       ],
+      table: {
+        title: 'When to use prompt, stream or queue',
+        head: ['', '<code>prompt()</code>', '<code>stream()</code>', '<code>queue()</code>'],
+        rows: [
+          ['Use it when', 'Your next line of code needs the answer', 'A person is watching the reply appear', 'Nobody needs the answer right now'],
+          ['Good examples', 'Checking a review before you publish it', 'A chat box', 'Tagging tickets, summarizing files, nightly reports'],
+          ['The user waits for', 'The full answer', 'The first words', 'Almost nothing'],
+          ['Where the answer goes', 'Into a variable, <code>$response</code>', 'Straight to the browser', 'Into <code>then()</code>, where you save it'],
+          ['If the AI call fails', 'You handle it in the request, or the user sees an error', 'The reply stops partway', 'The page already loaded, and <code>catch()</code> handles it'],
+          ['What you need running', 'Only your app', 'Only your app', 'Your app and a queue worker']
+        ]
+      },
       tips: [
+{ name: 'Not sure which one? Ask two questions', text: String.raw`<ol><li><strong>Does the user need the answer on this page, right now?</strong> If not, use <code>queue()</code>.</li>
+<li><strong>If they do, will they read it as it's written?</strong> If so, use <code>stream()</code>. If your code uses the answer first, for example to make a decision, use <code>prompt()</code>.</li></ol>
+<p>Need both background work and live text? Use <code>broadcastOnQueue()</code> from the streaming lesson. It runs in a job and sends the words to the page.</p>`, code: [
+  { file: 'prompt(): the next line needs the answer', src: String.raw`$result = (new ReviewChecker)->prompt($data['review']);
+
+if (! $result['allowed']) {
+    return back()->withErrors(['review' => 'Please remove the rude words.']);
+}
+
+Review::create(['body' => $data['review']]);
+
+return back()->with('status', 'Your review is live.');`, about: 'ReviewChecker is an agent you write yourself, with structured output and one true or false field called allowed.', in: { text: String.raw`This mug is great!` }, out: { for: 'What happens, with example times', text: String.raw`The user presses Send                  // 0.0s
+The model answers {"allowed": true}    // 2.0s
+"Your review is live."                 // 2.0s, the page loads` } },
+  { file: 'stream(): a person is watching', src: String.raw`return (new SupportAgent)->stream($data['message']);`, in: { text: String.raw`Where is my order?` }, out: { for: 'The chat bubble, with example times', text: String.raw`(nothing)                              // 0.0s
+Could you                              // 1.0s
+Could you share your order number?     // 2.0s` } },
+  { file: 'queue(): nobody is waiting for it', src: String.raw`$ticketId = $ticket->id;
+
+(new TicketClassifier)
+    ->queue($ticket->message)
+    ->then(function ($response) use ($ticketId) {
+        Ticket::whereKey($ticketId)->update(['category' => $response['category']]);
+    });
+
+return back()->with('status', 'Thanks! We got your ticket.');`, in: { text: String.raw`I was charged twice for order 1042.` }, out: { for: 'What happens, with example times', text: String.raw`The user presses Send                  // 0.0s
+"Thanks! We got your ticket."          // 0.1s, the page loads
+A worker picks up the job              // 0.5s
+category: billing is saved             // 2.5s, the user didn't wait` } }] },
 { name: 'Pass IDs into the callbacks', text: String.raw`<p>Laravel saves your callback inside the job and opens it again later in the worker. A whole model makes the job bigger, and it's a copy from the moment you queued it. Pass the ID and load the fresh row. Avoid <code>$this</code> too, because it drags the whole controller into the job.</p>`, code: [
   { file: 'Load the row inside the callback', src: String.raw`$ticketId = $ticket->id;
 

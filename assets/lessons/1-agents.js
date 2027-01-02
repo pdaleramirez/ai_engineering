@@ -1051,7 +1051,8 @@ textContent:  the text <img src="x" onerror="alert('hacked')">` } }] },
 <tr><td>When it arrives</td><td>Piece by piece, as it's written</td><td>All at once, at the end</td></tr>
 <tr><td>What the user sees</td><td>Words appearing</td><td>An empty bubble, then everything</td></tr>
 </tbody></table></div>
-<p>The SDK already sends a header that tells nginx not to buffer, so check what else is in between: a CDN, a load balancer, compression, or an nginx setting that ignores the header. To see where the delay is, test without the browser.</p>`, code: [
+<p>The SDK already sends a header that tells nginx not to buffer, so check what else is in between: a CDN, a load balancer, compression, or an nginx setting that ignores the header.</p>
+<p><strong>On your live site,</strong> open the browser's Network tab, send a chat message and click the request. If the pieces appear one by one, buffering is off. <strong>On your own machine,</strong> use the test below. If it works there but not on the live site, the cause is something in front of your live server.</p>`, code: [
   { file: 'routes/web.php', note: 'A test route that exists only on your own machine.', src: String.raw`use App\Ai\Agents\SupportAgent;
 use Illuminate\Support\Facades\Route;
 
